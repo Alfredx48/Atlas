@@ -4,6 +4,7 @@ import UIKit
 @main
 struct LightSwitchApp: App {
     @StateObject private var hue = HueController.shared
+    init() { LightShortcuts.updateAppShortcutParameters() }
     var body: some Scene { WindowGroup { Home(hue: hue) } }
 }
 
@@ -34,6 +35,7 @@ struct Home: View {
                 }
                 discovery
                 Section {
+                    NavigationLink("Siri & Shortcuts") { SiriGuide() }
                     NavigationLink("Debug log") { DebugLog() }
                 } footer: { Text("Build \(Diagnostics.build)") }
             }

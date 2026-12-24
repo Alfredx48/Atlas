@@ -1,12 +1,50 @@
 import AppIntents
+import SwiftUI
 
 struct LightShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
-        AppShortcut(intent: TurnOnIntent(), phrases: ["Turn on lights with \(.applicationName)"],
-                    shortTitle: "Turn On", systemImageName: "lightbulb.fill")
-        AppShortcut(intent: TurnOffIntent(), phrases: ["Turn off lights with \(.applicationName)"],
-                    shortTitle: "Turn Off", systemImageName: "lightbulb.slash")
-        AppShortcut(intent: SwitchIntent(), phrases: ["Toggle lights with \(.applicationName)"],
-                    shortTitle: "Toggle", systemImageName: "power")
+        // Avoid generic home automation commands that Siri routes to Apple Home.
+        AppShortcut(intent: TurnOnIntent(), phrases: [
+            "\(.applicationName) glow",
+            "Run glow in \(.applicationName)",
+            "Glow with \(.applicationName)"
+        ], shortTitle: "Glow", systemImageName: "lightbulb.fill")
+        AppShortcut(intent: TurnOffIntent(), phrases: [
+            "\(.applicationName) blackout",
+            "Run blackout in \(.applicationName)",
+            "Blackout with \(.applicationName)"
+        ], shortTitle: "Blackout", systemImageName: "lightbulb.slash")
+        AppShortcut(intent: SwitchIntent(), phrases: [
+            "\(.applicationName) flip",
+            "Run flip in \(.applicationName)",
+            "Flip with \(.applicationName)"
+        ], shortTitle: "Flip", systemImageName: "power")
+    }
+}
+
+struct SiriGuide: View {
+    var body: some View {
+        List {
+            Section("Say one of these to Siri") {
+                command("Light Switch glow", "Turn all bulbs on")
+                command("Light Switch blackout", "Turn all bulbs off")
+                command("Light Switch flip", "Reverse each bulb’s current state")
+            }
+            Section("If Siri opens Apple Home") {
+                Text("Try “Run glow in Light Switch”. If Siri still chooses Home, give the action a personal shortcut name.")
+                Text("In Shortcuts, tap + and search for Light Switch. Choose Turn On, Turn Off or Toggle. Select a bulb or leave Light empty for all.")
+                Text("Rename the shortcut to something distinct, like “Firefly time”. Save it, run it once, then say “Siri, Firefly time”.")
+                ShortcutsLink()
+            }
+        }
+        .navigationTitle("Siri & Shortcuts")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func command(_ phrase: String, _ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("“\(phrase)”").font(.headline)
+            Text(detail).font(.subheadline).foregroundStyle(.secondary)
+        }
     }
 }
