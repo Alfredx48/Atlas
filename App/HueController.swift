@@ -10,6 +10,27 @@ struct Nearby: Identifiable {
 
 // UI actions, deadlines and CoreBluetooth delegate callbacks all run on the main queue.
 final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate, CBPeripheralDelegate {
+    static let shared = HueController()
+    private var widgetResult: CheckedContinuation<Bool, Never>?
+    private var widgetTimeout: DispatchWorkItem?
+
+    @MainActor
+    func switchFromWidget(_ identifier: String) async -> Bool {
+        guard !busy, let bulb, bulb.id.uuidString == identifier else {
+            Diagnostics.log("Intent skipped because bulb changed or Bluetooth is busy")
+            return false
+        }
+        return await withCheckedContinuation { result in
+            widgetResult = result
+            let timeout = DispatchWorkItem { [weak self] in
+                self?.finish("Widget timed out. Check power in the app.")
+            }
+            widgetTimeout = timeout
+            DispatchQueue.main.asyncAfter(deadline: .now() + 9, execute: timeout)
+            control(nil)
+        }
+    }
+
     private let advertised = CBUUID(string: "FE0F")
     private let serviceID = CBUUID(string: "932c32bd-0000-47a2-835a-a8d455b859dd")
     private let powerID = CBUUID(string: "932c32bd-0002-47a2-835a-a8d455b859dd")
@@ -53,6 +74,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
             try FileManager.default.removeItem(at: Bulb.file)
             bulb = nil
             nearby = []
+            WidgetStatus.update(failed: false)
             report("Removed from Light Switch.")
         } catch { report("Couldn’t remove the saved bulb.") }
     }
@@ -92,7 +114,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
             }
         }
         deadline = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (widgetResult == nil ? seconds : min(seconds, 3.5)), execute: work)
     }
 
     private func startCentral() {
@@ -113,10 +135,16 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         central = nil
     }
 
-    private func finish(_ text: String) {
+    private func finish(_ text: String, confirmed: Bool = false) {
         releaseConnection()
         stage = .idle
         report(text)
+        widgetTimeout?.cancel()
+        widgetTimeout = nil
+        let result = widgetResult
+        widgetResult = nil
+        if confirmed && result == nil { WidgetStatus.update(failed: false) }
+        result?.resume(returning: confirmed)
     }
 
     private func fail(_ text: String) {
@@ -238,6 +266,9 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         }
         let on = byte == 1
         Diagnostics.log("BLE \(stage) power byte \(byte)")
+        // Resolve a toggle once from the live read. Retry the same destination if
+        // the first write succeeded but the confirmation was lost.
+        if widgetResult != nil && desired == nil { desired = !on }
         if let desired, desired != on {
             guard stage == .reading else { fail("The bulb didn’t confirm the change."); return }
             enter(.writing, desired ? "Turning on…" : "Turning off…", seconds: 25)
@@ -249,7 +280,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
             try confirmed.save()
             bulb = confirmed
             nearby = []
-            finish(on ? "Bulb confirmed on." : "Bulb confirmed off.")
+            finish(on ? "Bulb confirmed on." : "Bulb confirmed off.", confirmed: true)
         } catch { finish("Power was read, but shared storage is unavailable.") }
     }
 

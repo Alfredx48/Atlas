@@ -3,7 +3,7 @@ import UIKit
 
 @main
 struct LightSwitchApp: App {
-    @StateObject private var hue = HueController()
+    @StateObject private var hue = HueController.shared
     var body: some Scene { WindowGroup { Home(hue: hue) } }
 }
 
@@ -69,10 +69,10 @@ struct Home: View {
                                 Button("Remove bulb", role: .destructive) { hue.forget() }
                             }
                     }
-                } footer: { Text("Build \(Diagnostics.build) · Single-bulb test") }
+                } footer: { Text("Build \(Diagnostics.build) · Widget test") }
             }
             .navigationTitle("Light Switch")
-            .onAppear { Diagnostics.log("App active") }
+            .onAppear { Diagnostics.log("App view appeared, pid \(ProcessInfo.processInfo.processIdentifier)") }
         }
     }
 }

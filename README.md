@@ -1,6 +1,6 @@
 # Light Switch
 
-Personal SwiftUI app for iPhone. The current test controls one bulb inside the app. The widget remains a build and storage diagnostic.
+Personal SwiftUI app for iPhone. The current test controls one bulb inside the app. The widget tests a single Toggle button.
 
 ## One-time setup
 
@@ -22,7 +22,7 @@ GitHub cannot show existing secret values. Use the originals from secure storage
 
 Push to main or use [Actions → iPhone → Run workflow](https://github.com/Alfredx48/LightSwitch/actions/workflows/ios.yml) on main. XcodeGen and Xcode 26.6 run on macOS. Fastlane takes the latest TestFlight number plus one and requests internal-only export. It can create matching profiles for these two IDs. Never force profile renewal. Check both the Actions result and Apple processing. Install from TestFlight and repeat before 90 days elapse.
 
-Open once, add the small or medium widget and compare build numbers. Return to the app and open Debug log. Look for “Widget timeline loaded”. If missing, remove and re-add the widget, check App Groups on both IDs and copy the debug log. If no build appears, check processing and assign it to your internal group.
+Open once, add the small or medium widget and tap Toggle with the app in the background. Return to the app and open Debug log. Look for “Intent started in app” and “confirmed=true”. If missing, remove and re-add the widget, check App Groups on both IDs and copy the debug log. If no build appears, check processing and assign it to your internal group.
 
 ## Pairing and testing
 

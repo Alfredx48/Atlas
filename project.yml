@@ -14,7 +14,7 @@ targets:
   LightSwitch:
     type: application
     platform: iOS
-    sources: [App, Shared/Diagnostics.swift, Shared/Bulb.swift]
+    sources: [App, Shared/Diagnostics.swift, Shared/Bulb.swift, Shared/SwitchIntent.swift]
     settings:
       base:
         TARGETED_DEVICE_FAMILY: "1"
@@ -30,7 +30,7 @@ targets:
   LightWidget:
     type: app-extension
     platform: iOS
-    sources: [Widget, Shared/Diagnostics.swift, Shared/Bulb.swift]
+    sources: [Widget, Shared/Diagnostics.swift, Shared/Bulb.swift, Shared/SwitchIntent.swift]
     settings:
       base:
         TARGETED_DEVICE_FAMILY: "1"
@@ -38,6 +38,7 @@ targets:
         INFOPLIST_FILE: Widget/Info.plist
         SKIP_INSTALL: YES
         APPLICATION_EXTENSION_API_ONLY: YES
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) WIDGET_EXTENSION"
 schemes:
   LightSwitch:
     build:
