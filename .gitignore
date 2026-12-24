@@ -1,0 +1,13 @@
+*.xcodeproj/
+build/
+.bundle/
+vendor/
+.env*
+*.p8
+*.p12
+*.pem
+*.mobileprovision
+*.key
+*.cer
+.DS_Store
+fastlane/report.xml
