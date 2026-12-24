@@ -28,44 +28,11 @@ struct Home: View {
                     }
                     Section("Last confirmed") {
                         ForEach(hue.bulbs) { bulb in
-                            VStack(alignment: .leading, spacing: 10) {
-                                HStack {
-                                    Image(systemName: bulb.isOn ? "lightbulb.fill" : "lightbulb")
-                                        .foregroundStyle(bulb.isOn ? Color.orange : .secondary)
-                                    VStack(alignment: .leading) {
-                                        Text(bulb.name).font(.headline)
-                                        Text("\(bulb.isOn ? "On" : "Off") · \(bulb.confirmed.formatted())")
-                                            .font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    Menu {
-                                        Button("Rename") { name = bulb.name; editing = bulb }
-                                        Button("Check power") { hue.control(bulb, nil) }
-                                        Button("Remove", role: .destructive) { removing = bulb }
-                                    } label: {
-                                        Image(systemName: "ellipsis.circle").font(.title2).padding(6)
-                                    }.disabled(hue.busy).accessibilityLabel("Manage \(bulb.name)")
-                                }
-                                actions(bulb.id.uuidString)
-                            }.padding(.vertical, 4)
+                            bulbRow(bulb)
                         }
                     }
                 }
-                Section("Add a Hue bulb") {
-                    Button { hue.scan() } label: {
-                        Label("Scan for bulbs", systemImage: "plus.circle")
-                    }.disabled(hue.busy)
-                    ForEach(hue.nearby) { item in
-                        Button { hue.add(item) } label: {
-                            HStack {
-                                Text(item.name)
-                                Spacer()
-                                Text(String(item.id.uuidString.suffix(4)))
-                                if let signal = item.signal { Text("\(signal) dBm") }
-                            }
-                        }.disabled(hue.busy && hue.stage != .scanning)
-                    }
-                } footer: { Text("Keep wall power on, close Hue and stay near the bulb. Tap Pair if asked.") }
+                discovery
                 Section {
                     NavigationLink("Debug log") { DebugLog() }
                 } footer: { Text("Build \(Diagnostics.build)") }
@@ -90,6 +57,49 @@ struct Home: View {
                 Button("Remove \(bulb.name)", role: .destructive) { hue.edit(bulb, name: nil) }
             }
             .onAppear { Diagnostics.log("App view appeared") }
+        }
+    }
+
+    private func bulbRow(_ bulb: Bulb) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Image(systemName: bulb.isOn ? "lightbulb.fill" : "lightbulb")
+                    .foregroundStyle(bulb.isOn ? Color.orange : .secondary)
+                VStack(alignment: .leading) {
+                    Text(bulb.name).font(.headline)
+                    Text("\(bulb.isOn ? "On" : "Off") · \(bulb.confirmed.formatted())")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Menu {
+                    Button("Rename") { name = bulb.name; editing = bulb }
+                    Button("Check power") { hue.control(bulb, nil) }
+                    Button("Remove", role: .destructive) { removing = bulb }
+                } label: {
+                    Image(systemName: "ellipsis.circle").font(.title2).padding(6)
+                }.disabled(hue.busy).accessibilityLabel("Manage \(bulb.name)")
+            }
+            actions(bulb.id.uuidString)
+        }.padding(.vertical, 4)
+    }
+
+    private var discovery: some View {
+        Section {
+            Button { hue.scan() } label: {
+                Label("Scan for bulbs", systemImage: "plus.circle")
+            }.disabled(hue.busy)
+            ForEach(hue.nearby) { item in
+                Button { hue.add(item) } label: {
+                    HStack {
+                        Text(item.name)
+                        Spacer()
+                        Text(String(item.id.uuidString.suffix(4)))
+                        if let signal = item.signal { Text("\(signal) dBm") }
+                    }
+                }.disabled(hue.busy && hue.stage != .scanning)
+            }
+        } header: { Text("Add a Hue bulb") } footer: {
+            Text("Keep wall power on, close Hue and stay near the bulb. Tap Pair if asked.")
         }
     }
 

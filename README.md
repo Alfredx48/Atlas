@@ -1,6 +1,6 @@
 # Light Switch
 
-Personal SwiftUI app for iPhone. The current test controls one bulb inside the app. The widget tests a single Toggle button.
+SwiftUI remote for Bluetooth Hue bulbs on iPhone, without a bridge. Requires iOS 18 or later. Use the internal **My Light Switch** listing in TestFlight.
 
 ## One-time setup
 
@@ -22,10 +22,17 @@ GitHub cannot show existing secret values. Use the originals from secure storage
 
 Push to main or use [Actions → iPhone → Run workflow](https://github.com/Alfredx48/LightSwitch/actions/workflows/ios.yml) on main. XcodeGen and Xcode 26.6 run on macOS. Fastlane takes the latest TestFlight number plus one and requests internal-only export. It can create matching profiles for these two IDs. Never force profile renewal. Check both the Actions result and Apple processing. Install from TestFlight and repeat before 90 days elapse.
 
-Open once, add the small or medium widget and tap Toggle with the app in the background. Return to the app and open Debug log. Look for “Intent started in app” and “confirmed=true”. If missing, remove and re-add the widget, check App Groups on both IDs and copy the debug log. If no build appears, check processing and assign it to your internal group.
+## Pair and use
 
-## Pairing and testing
+Keep wall power on, close Hue and stand near the bulbs. Tap **Scan for bulbs**, allow Bluetooth and choose a device. Tap **Pair** if iOS asks. Use **Off** and **On** to identify it, then **… → Rename**. Repeat for other bulbs. **Remove** only clears the local record.
 
-Tap **Scan for bulbs**, select one device and try **Off**, then **On**. Use **Check power** after reopening the app to verify reconnection. **Remove bulb** clears the local record only. Keep the bulb powered, close Hue and stay nearby. Allow Bluetooth and accept iOS pairing if prompted. If pairing fails, check Bluetooth permissions and disconnect competing controllers before retrying. Avoid resetting the bulb.
+- **All** reaches every saved bulb. **Toggle** reverses each bulb individually. The app saves only power readings confirmed by the bulb. Use **… → Check power** after another controller changes it.
+- Add the Light Switch widget. Long-press a small widget and choose **Edit Widget → Light** for one bulb or All. Medium shows the first four plus All.
+- In Shortcuts, find Light Switch and choose **Turn On**, **Turn Off** or **Toggle**. Leave Light empty for all or select a bulb. Try “Siri, turn on lights with Light Switch” or name a custom shortcut for a specific bulb.
+- In Control Center, tap **+ → Add a Control** and search for **Toggle All Lights**.
 
-[HueBLE](https://github.com/flip-dots/HueBLE/tree/main/HueBLE) and [hue-ble-ctl](https://github.com/Mic92/hue-ble-ctl) are protocol references only. Verify FE0F, the 932c32bd-0000 service and 0002 power characteristic on hardware before relying on them.
+## Troubleshooting
+
+Check Bluetooth in Settings and allow Light Switch under Privacy & Security → Bluetooth. Move closer, close competing controllers and retry before considering a reset. An unreachable bulb and a busy bulb can look identical. For stale widgets, open the app once and remove and re-add the widget. Use **Debug log → Copy** to report issues. Look for “Intent started in app” and “confirmed=true”. If a build is missing, check Apple processing and the internal group assignment.
+
+Bluetooth protocol references include [HueBLE](https://github.com/flip-dots/HueBLE/tree/main/HueBLE) and [hue-ble-ctl](https://github.com/Mic92/hue-ble-ctl). The app uses CoreBluetooth directly.
