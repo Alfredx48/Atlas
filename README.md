@@ -40,3 +40,9 @@ Bluetooth protocol references include [HueBLE](https://github.com/flip-dots/HueB
 ## Group timing
 
 Group commands prepare connections in parallel and send writes together when ready. The first ready bulb waits up to 1.5 seconds for stragglers. Late bulbs switch separately. Successful connections can be reused for 20 seconds. The debug log measures how long the app takes to send the writes, not when the lamps physically change.
+
+## Color and brightness
+
+Tap a lamp name or the sliders beside it for individual adjustments. Use **Color & brightness** in All lights for the whole room. Choose a color or white temperature and brightness, then apply. Applying turns the selected bulbs on. Displayed colors approximate the last confirmed app settings. **Check power** only refreshes on/off state.
+
+Add the separate **Light colors** widget for one-tap presets on all saved lamps. Small shows four presets and medium shows eight. If a setting fails, copy the debug log after testing a single bulb. Power, color and brightness are separate Bluetooth operations and a bulb may have applied only some of them.

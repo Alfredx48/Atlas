@@ -33,26 +33,33 @@ struct LightTile: View {
     let target: LightTarget
     let bulbs: [Bulb]
     let large: Bool
+    let title: String
 
     var body: some View {
-        let on = bulbs.filter(\.isOn).count
-        VStack(spacing: large ? 10 : 2) {
-            HStack(spacing: 3) {
-                Image(systemName: on == 0 ? "lightbulb" : "lightbulb.fill")
-                    .foregroundStyle(on == 0 ? Color.secondary : .orange)
-                Text(target.id == "all" ? "All" : target.name).lineLimit(1)
-            }.font(large ? .headline : .caption.bold())
+        let active = bulbs.filter(\.isOn)
+        let color = active.first?.glow ?? Color.secondary
+        VStack(spacing: large ? 5 : 3) {
             if large {
-                Text("Last confirmed").font(.caption2).foregroundStyle(.secondary)
-                Text(bulbs.count == 1 ? (on == 1 ? "On" : "Off") : "\(on) of \(bulbs.count) on")
-                    .font(.subheadline.bold())
+                LampMark(color: color, lit: !active.isEmpty, size: 34)
+                Text(title).font(.headline).lineLimit(1).minimumScaleFactor(0.65)
+                Text("\(active.count) of \(bulbs.count) on").font(.caption).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            } else {
+                HStack(spacing: 5) {
+                    Circle().fill(color).frame(width: 8, height: 8)
+                    Text(title).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.75)
+                }
             }
-            HStack(spacing: 3) {
-                Button(intent: TurnOnIntent(target)) { Text("On").frame(maxWidth: .infinity) }.tint(.orange)
-                Button(intent: TurnOffIntent(target)) { Text("Off").frame(maxWidth: .infinity) }.tint(.indigo)
-            }
-            .font(large ? .callout.bold() : .caption2.bold())
-            .buttonStyle(.borderedProminent).controlSize(large ? .regular : .mini)
+            HStack(spacing: 4) {
+                Button(intent: TurnOnIntent(target)) {
+                    Text("On").frame(maxWidth: .infinity, minHeight: large ? 36 : 30)
+                        .background(Color.amber, in: Capsule()).foregroundStyle(Color.ink)
+                }.accessibilityLabel("Turn on \(title)")
+                Button(intent: TurnOffIntent(target)) {
+                    Text("Off").frame(maxWidth: .infinity, minHeight: large ? 36 : 30)
+                        .background(Color.gray.opacity(0.24), in: Capsule())
+                }.accessibilityLabel("Turn off \(title)")
+            }.font(large ? .subheadline.bold() : .caption.bold()).buttonStyle(.plain)
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
@@ -60,7 +67,6 @@ struct LightTile: View {
 struct Panel: View {
     @Environment(\.widgetFamily) var family
     let entry: Entry
-
     var body: some View {
         let bulbs = entry.bulbs
         let selected = bulbs.filter { entry.target.id == "all" || $0.id.uuidString == entry.target.id }
@@ -68,30 +74,78 @@ struct Panel: View {
             Text("Open Light Switch to add a bulb.")
         } else if family == .systemSmall {
             if let first = selected.first {
-                VStack(spacing: 1) {
-                    LightTile(target: entry.target.id == "all" ? .all : LightTarget(first), bulbs: selected, large: true)
-                    if entry.failed { Text("Check app").font(.caption2) }
-                }
+                let all = entry.target.id == "all"
+                LightTile(target: all ? .all : LightTarget(first), bulbs: selected, large: true,
+                          title: entry.failed ? "Check app" : (all ? "All lights" : first.label(in: bulbs)))
             } else { Text("Edit this widget to choose a saved bulb.") }
         } else {
-            let targets = [LightTarget.all] + bulbs.prefix(4).map(LightTarget.init)
-            Grid(horizontalSpacing: 8, verticalSpacing: 5) {
-                ForEach(0..<2, id: \.self) { row in
-                    GridRow {
-                        ForEach(0..<3, id: \.self) { column in
-                            let index = 3 * row + column
-                            if index < targets.count {
-                                let target = targets[index]
-                                LightTile(target: target, bulbs: bulbs.filter { target.id == "all" || $0.id.uuidString == target.id }, large: false)
-                            } else if index == 5 {
-                                Text(entry.failed ? "Check app" : "Light Switch").font(.caption2).foregroundStyle(.secondary)
-                                    .frame(maxWidth: .infinity)
-                            } else { Color.clear }
+            HStack(spacing: 10) {
+                LightTile(target: .all, bulbs: bulbs, large: true, title: entry.failed ? "Check app" : "All lights")
+                    .frame(width: 92)
+                Divider()
+                Grid(horizontalSpacing: 7, verticalSpacing: 6) {
+                    ForEach(0..<(bulbs.count > 2 ? 2 : 1), id: \.self) { row in
+                        GridRow {
+                            ForEach(0..<min(bulbs.count, 2), id: \.self) { col in
+                                let index = row * 2 + col
+                                if index < bulbs.count {
+                                    let bulb = bulbs[index]
+                                    LightTile(target: LightTarget(bulb), bulbs: [bulb], large: false, title: bulb.label(in: bulbs))
+                                } else { Color.clear }
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+struct PresetProvider: TimelineProvider {
+    func placeholder(in context: Context) -> Entry { Entry(bulbs: [], target: .all, failed: false) }
+    func getSnapshot(in context: Context, completion: @escaping (Entry) -> Void) {
+        completion(Entry(bulbs: Bulb.loadAll(), target: .all, failed: WidgetStatus.failed))
+    }
+    func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {
+        getSnapshot(in: context) { entry in completion(Timeline(entries: [entry], policy: .never)) }
+    }
+}
+
+struct PresetPanel: View {
+    @Environment(\.widgetFamily) var family
+    let entry: Entry
+
+    var body: some View {
+        let columns = family == .systemSmall ? 2 : 4
+        VStack(spacing: 6) {
+            Text(entry.failed ? "Check Light Switch" : "All lights").font(.caption.bold())
+            Grid(horizontalSpacing: 6, verticalSpacing: 6) {
+                ForEach(0..<2, id: \.self) { row in
+                    GridRow {
+                        ForEach(0..<columns, id: \.self) { col in
+                            let preset = ColorPreset.choices[row * columns + col]
+                            Button(intent: ApplyPresetIntent(preset.id)) {
+                                Text(preset.id).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.7)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                    .foregroundStyle(Color.ink)
+                                    .background { RoundedRectangle(cornerRadius: 14).fill(.white).overlay(RoundedRectangle(cornerRadius: 14).fill(preset.look.color.opacity(0.65))) }
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct ColorsWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "LightSwitch.Colors", provider: PresetProvider()) { entry in
+            PresetPanel(entry: entry).containerBackground(.background, for: .widget)
+        }
+        .configurationDisplayName("Light colors")
+        .description("Turn on all lights with a color and brightness preset.")
+        .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
 
@@ -122,6 +176,7 @@ struct AllLightsControl: ControlWidget {
 struct LightWidgets: WidgetBundle {
     var body: some Widget {
         LightWidget()
+        ColorsWidget()
         AllLightsControl()
     }
 }

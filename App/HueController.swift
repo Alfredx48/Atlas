@@ -22,7 +22,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     @Published private(set) var running = false
 
     @MainActor
-    func run(_ action: PowerAction, id: String = "all") async -> Bool {
+    func run(_ action: PowerAction, id: String = "all", looks: [UUID: LightLook] = [:]) async -> Bool {
         guard !busy else { Diagnostics.log("Another operation is running"); return false }
         let selected = bulbs.filter { id == "all" || $0.id.uuidString == id }
         guard !selected.isEmpty else { report("Add a bulb or choose a saved light."); return false }
@@ -37,6 +37,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
                 let worker = workers[bulb.id] ?? HueController()
                 workers[bulb.id] = worker
                 worker.batch = groupWrite
+                worker.request = looks[bulb.id]
                 group.addTask { await worker.execute(action, bulb: bulb) }
             }
             var errors: [String] = []
@@ -47,7 +48,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
             return errors
         }
         running = false
-        report(failures.isEmpty ? "Confirmed by \(selected.count) light(s)." : failures.joined(separator: "\n"))
+        report(failures.isEmpty ? (selected.count == 1 ? "Light confirmed" : "\(selected.count) lights confirmed") : failures.joined(separator: "\n"))
         WidgetStatus.update(failed: !failures.isEmpty)
         return failures.isEmpty
     }
@@ -66,6 +67,12 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         return ok ? nil : "\(bulb.name): \(message)"
     }
 
+    private var request: LightLook?
+    private var setting: CBCharacteristic?
+    private var adjustingLevel = false
+    private let levelID = CBUUID(string: "932c32bd-0003-47a2-835a-a8d455b859dd")
+    private let whiteID = CBUUID(string: "932c32bd-0004-47a2-835a-a8d455b859dd")
+    private let xyID = CBUUID(string: "932c32bd-0005-47a2-835a-a8d455b859dd")
     private let advertised = CBUUID(string: "FE0F")
     private let serviceID = CBUUID(string: "932c32bd-0000-47a2-835a-a8d455b859dd")
     private let powerID = CBUUID(string: "932c32bd-0002-47a2-835a-a8d455b859dd")
@@ -73,7 +80,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     private let pairingHint = "Pairing was declined or unavailable. Stay close, try again and tap Pair if asked."
     private let denied = "Bluetooth access denied. Allow Light Switch in Settings → Privacy & Security → Bluetooth."
 
-    enum Stage { case idle, starting, scanning, connecting, services, characteristic, reading, waiting, writing, verifying, retry }
+    enum Stage { case idle, starting, scanning, connecting, services, characteristic, reading, waiting, writing, verifying, settingWrite, settingRead, retry }
     @Published private(set) var stage: Stage = .idle
     @Published private(set) var bulbs = Bulb.loadAll()
     @Published private(set) var nearby: [Nearby] = []
@@ -187,6 +194,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         idleTimer?.cancel()
         idleTimer = nil
         cachedPower = nil
+        setting = nil
         device?.delegate = nil
         central?.delegate = nil
         if central?.state == .poweredOn {
@@ -200,6 +208,8 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     private func finish(_ text: String, confirmed: Bool = false) {
         if let target { batch?.finished(target.id) }
         batch = nil
+        request = nil
+        setting = nil
         if confirmed && pendingResult != nil && cachedPower != nil {
             deadline?.cancel()
             let expiry = DispatchWorkItem { [weak self] in
@@ -315,7 +325,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         }
         Diagnostics.log("BLE service \(service.uuid.uuidString)")
         enter(.characteristic, "Checking power controls…")
-        p.discoverCharacteristics([powerID], for: service)
+        p.discoverCharacteristics([powerID, levelID, whiteID, xyID], for: service)
     }
 
     func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
@@ -335,6 +345,10 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     }
 
     func peripheral(_ p: CBPeripheral, didUpdateValueFor power: CBCharacteristic, error: Error?) {
+        if p === device, stage == .settingRead, power === setting {
+            verifySetting(p, power, error)
+            return
+        }
         guard p === device, power.uuid == powerID, stage == .reading || stage == .verifying,
               let target else { return }
         if let error { problem(error, fallback: "Couldn’t read power."); return }
@@ -351,9 +365,20 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
             prepareWrite(p, power, desired)
             return
         }
-        let confirmed = Bulb(id: target.id, name: target.name, isOn: on, confirmed: Date())
+        if let request {
+            batch?.finished(target.id)
+            writeSetting(p, look: request, level: false)
+            return
+        }
+        savePower(target, on: on)
+    }
+
+    private func savePower(_ target: Nearby, on: Bool) {
         do {
             var current = Bulb.loadAll()
+            let previous = current.first { $0.id == target.id }
+            let confirmed = Bulb(id: target.id, name: target.name, isOn: on, confirmed: Date(),
+                                 look: request ?? previous?.look)
             if let index = current.firstIndex(where: { $0.id == confirmed.id }) {
                 current[index] = confirmed
             } else { current.append(confirmed) }
@@ -362,6 +387,34 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
             nearby.removeAll { $0.id == confirmed.id }
             finish(on ? "Bulb confirmed on." : "Bulb confirmed off.", confirmed: true)
         } catch { finish("Power was read, but shared storage is unavailable.") }
+    }
+
+    private func writeSetting(_ p: CBPeripheral, look: LightLook, level: Bool) {
+        let id = level ? levelID : (look.white ? whiteID : xyID)
+        guard let characteristic = cachedPower?.service?.characteristics?.first(where: { $0.uuid == id }),
+              characteristic.properties.contains([.write, .read]) else {
+            finish("This bulb doesn’t support the selected setting.")
+            return
+        }
+        setting = characteristic
+        adjustingLevel = level
+        let bytes = level ? look.level : look.tone
+        Diagnostics.log("BLE write \(id.uuidString) \(Array(bytes))")
+        enter(.settingWrite, "Applying light settings…")
+        p.writeValue(bytes, for: characteristic, type: .withResponse)
+    }
+
+    private func verifySetting(_ p: CBPeripheral, _ characteristic: CBCharacteristic, _ error: Error?) {
+        if let error { problem(error, fallback: "Couldn’t read the new setting."); return }
+        guard let request, let target, let data = characteristic.value else {
+            finish("No color response from bulb."); return
+        }
+        Diagnostics.log("BLE read \(characteristic.uuid.uuidString) \(Array(data))")
+        guard request.accepts(data, levelOnly: adjustingLevel) else {
+            fail("The bulb didn’t confirm the requested setting."); return
+        }
+        if adjustingLevel { savePower(target, on: true) }
+        else { writeSetting(p, look: request, level: true) }
     }
 
     private func prepareWrite(_ p: CBPeripheral, _ power: CBCharacteristic, _ on: Bool) {
@@ -387,6 +440,15 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     }
 
     func peripheral(_ p: CBPeripheral, didWriteValueFor power: CBCharacteristic, error: Error?) {
+        if p === device, stage == .settingWrite, power === setting {
+            if let error { problem(error, fallback: "Couldn’t apply the setting."); return }
+            enter(.settingRead, "Confirming the new setting…")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+                guard let self, self.stage == .settingRead, self.setting === power else { return }
+                p.readValue(for: power)
+            }
+            return
+        }
         guard p === device, power.uuid == powerID, stage == .writing else { return }
         if let error { problem(error, fallback: "Couldn’t change power."); return }
         enter(.verifying, "Confirming power with the bulb…")

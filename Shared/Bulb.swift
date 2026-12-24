@@ -5,6 +5,7 @@ struct Bulb: Codable, Identifiable {
     var name: String
     let isOn: Bool
     let confirmed: Date
+    var look: LightLook?
 
     // Only the main app writes, on the main queue. Extensions read atomic snapshots.
     static func loadAll() -> [Bulb] {

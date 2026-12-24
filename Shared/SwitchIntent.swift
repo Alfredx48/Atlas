@@ -124,5 +124,39 @@ enum WidgetStatus {
             else { try? FileManager.default.removeItem(at: marker) }
         }
         WidgetCenter.shared.reloadTimelines(ofKind: "LightSwitch")
+        WidgetCenter.shared.reloadTimelines(ofKind: "LightSwitch.Colors")
     }
 }
+
+struct ApplyPresetIntent: AppIntent {
+    static var title: LocalizedStringResource = "Apply color preset"
+    static var isDiscoverable: Bool { false }
+    @available(iOS 26.0, *)
+    static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
+    @Parameter(title: "Preset") var preset: String
+    init() {}
+    init(_ name: String) { preset = name }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        #if WIDGET_EXTENSION
+        Diagnostics.log("Color intent reached extension")
+        WidgetStatus.update(failed: true)
+        throw SwitchFailure(errorDescription: "Open Light Switch and try again.")
+        #else
+        let hue = HueController.shared
+        guard let choice = ColorPreset.choices.first(where: { $0.id == preset }), !hue.busy else {
+            throw SwitchFailure(errorDescription: "Preset unavailable or lights busy.")
+        }
+        Diagnostics.log("Intent applying preset \(preset)")
+        let settings = Dictionary(uniqueKeysWithValues: hue.bulbs.map { ($0.id, choice.look) })
+        guard await hue.run(.on, looks: settings) else { throw SwitchFailure(errorDescription: hue.message) }
+        return .result()
+        #endif
+    }
+}
+
+#if !WIDGET_EXTENSION
+@available(*, deprecated)
+extension ApplyPresetIntent: ForegroundContinuableIntent {}
+#endif

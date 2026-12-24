@@ -36,6 +36,17 @@ struct PowerBatchTests {
         let single = PowerBatch(ids: [a]) { _, _ in }
         single.ready(a) { calls.append(a) }
         precondition(calls == [a])
+        var look = LightLook(hue: 0, saturation: 1, brightness: 100)
+        precondition(look.level == Data([254]))
+        precondition(look.tone.count == 4 && look.tone[1] > 170)
+        precondition(look.accepts(look.tone, levelOnly: false))
+        precondition(!look.accepts(Data([0,0,0,0]), levelOnly: false))
+        look.white = true
+        look.kelvin = 2000
+        precondition(look.tone == Data([244, 1]))
+        look.kelvin = 6500
+        precondition(look.tone == Data([154, 0]))
+        print("Color encoding checks passed")
         print("Power batch checks passed")
     }
 }
