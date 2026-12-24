@@ -46,6 +46,17 @@ struct PowerBatchTests {
         precondition(look.tone == Data([244, 1]))
         look.kelvin = 6500
         precondition(look.tone == Data([154, 0]))
+        var edit = LiveEdit(look: look, fields: .tone)
+        for percent in 1...100 {
+            look.brightness = Double(percent)
+            edit.merge(look, changes: .level)
+        }
+        precondition(edit.fields == .both && edit.look.brightness == 100)
+        var level = LiveEdit(look: look, fields: .level)
+        look.brightness = 17
+        level.merge(look, changes: .level)
+        precondition(level.fields == .level && level.look.brightness == 17)
+        print("Live edit checks passed")
         print("Color encoding checks passed")
         print("Power batch checks passed")
     }

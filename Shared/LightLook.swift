@@ -40,3 +40,22 @@ struct LightLook: Codable, Equatable {
         }
     }
 }
+
+struct LookFields: OptionSet {
+    let rawValue: Int
+    static let tone = Self(rawValue: 1)
+    static let level = Self(rawValue: 2)
+    static let both: Self = [.tone, .level]
+}
+
+// One pending snapshot per editor. Moving two controls before the next
+// Bluetooth round preserves both changes without replaying old positions.
+struct LiveEdit {
+    var look: LightLook
+    var fields: LookFields
+
+    mutating func merge(_ next: LightLook, changes: LookFields) {
+        look = next
+        fields.formUnion(changes)
+    }
+}

@@ -43,6 +43,6 @@ Group commands prepare connections in parallel and send writes together when rea
 
 ## Color and brightness
 
-Tap a lamp name or the sliders beside it for individual adjustments. Use **Color & brightness** in All lights for the whole room. Choose a color or white temperature and brightness, then apply. Applying turns the selected bulbs on. Displayed colors approximate the last confirmed app settings. **Check power** only refreshes on/off state.
+Tap a lamp name or the sliders beside it for individual adjustments. Use **Color & brightness** in All lights for the whole room. Choosing a color, dragging the wheel or adjusting a slider turns the selected bulbs on and updates them live. Brightness preserves each lamp’s color. **Done** closes the editor while the last change finishes. Displayed colors approximate the last confirmed app settings. **Check power** only refreshes on/off state.
 
 Add the separate **Light colors** widget for one-tap presets on all saved lamps. Small shows four presets and medium shows eight. If a setting fails, copy the debug log after testing a single bulb. Power, color and brightness are separate Bluetooth operations and a bulb may have applied only some of them.

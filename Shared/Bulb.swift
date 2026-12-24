@@ -6,6 +6,15 @@ struct Bulb: Codable, Identifiable {
     let isOn: Bool
     let confirmed: Date
     var look: LightLook?
+    var confirmedBrightness: Double?
+    var toneOnly: Bool?
+
+    var brightness: Double? { confirmedBrightness ?? (toneOnly == true ? nil : look?.brightness) }
+    var editorLook: LightLook {
+        var draft = look ?? LightLook()
+        if let brightness { draft.brightness = brightness }
+        return draft
+    }
 
     // Only the main app writes, on the main queue. Extensions read atomic snapshots.
     static func loadAll() -> [Bulb] {

@@ -88,7 +88,7 @@ struct Home: View {
             }
             actions("all")
             Button {
-                editor = EditorTarget(id: "all", title: "All lights", draft: active.first?.look ?? LightLook())
+                editor = EditorTarget(id: "all", title: "All lights", draft: active.first?.editorLook ?? hue.bulbs.first?.editorLook ?? LightLook())
             } label: {
                 Label("Color & brightness", systemImage: "slider.horizontal.3")
                     .frame(maxWidth: .infinity).padding(.vertical, 10)
@@ -105,7 +105,7 @@ struct Home: View {
         return VStack(spacing: 12) {
             HStack {
                 Button {
-                    editor = EditorTarget(id: bulb.id.uuidString, title: title, draft: bulb.look ?? LightLook())
+                    editor = EditorTarget(id: bulb.id.uuidString, title: title, draft: bulb.editorLook)
                 } label: {
                     HStack(spacing: 12) {
                         LampMark(color: bulb.glow, lit: bulb.isOn)
@@ -113,7 +113,7 @@ struct Home: View {
                             Text(title).font(.headline).lineLimit(1)
                             HStack(spacing: 4) {
                                 Text(bulb.isOn ? "On" : "Off")
-                                if bulb.isOn, let look = bulb.look { Text("· \(Int(look.brightness))%") }
+                                if bulb.isOn, let brightness = bulb.brightness { Text("· \(Int(brightness))%") }
                                 Text("·")
                                 Text(bulb.confirmed, style: .time)
                             }.font(.caption).foregroundStyle(.secondary)

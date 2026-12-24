@@ -16,13 +16,51 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
 
     private var workers: [UUID: HueController] = [:]
     private var batch: PowerBatch?
+    private var toneBatch: PowerBatch?
+    private var levelBatch: PowerBatch?
+    private var fields: LookFields = .both
+    private var verificationAttempt = 0
+    private var warming = false
+    private weak var editOwner: HueController?
+    private var pendingEdit: LiveEdit?
+    private var draining = false
     private var cachedPower: CBCharacteristic?
     private var idleTimer: DispatchWorkItem?
     private var reuseUntil = DispatchTime.now()
     @Published private(set) var running = false
 
+    // Keep this task alive across sheet dismissal so the final drag is delivered.
     @MainActor
-    func run(_ action: PowerAction, id: String = "all", looks: [UUID: LightLook] = [:]) async -> Bool {
+    func editLive(id: String, look: LightLook, changes: LookFields) {
+        if pendingEdit == nil { pendingEdit = LiveEdit(look: look, fields: changes) }
+        else { pendingEdit?.merge(look, changes: changes) }
+        drain(id: id, prepare: false)
+    }
+
+    @MainActor
+    func drain(id: String, prepare: Bool) {
+        guard !draining else { return }
+        draining = true
+        Task { @MainActor in
+            if prepare && pendingEdit == nil && !busy {
+                _ = await run(.on, id: id, prepareOnly: true)
+            }
+            while pendingEdit != nil {
+                if busy {
+                    try? await Task.sleep(for: .milliseconds(50))
+                    continue
+                }
+                guard let edit = pendingEdit else { break }
+                pendingEdit = nil
+                let settings = Dictionary(uniqueKeysWithValues: bulbs.map { ($0.id, edit.look) })
+                _ = await run(.on, id: id, looks: settings, changes: edit.fields)
+            }
+            draining = false
+        }
+    }
+
+    @MainActor
+    func run(_ action: PowerAction, id: String = "all", looks: [UUID: LightLook] = [:], changes: LookFields = .both, prepareOnly: Bool = false) async -> Bool {
         guard !busy else { Diagnostics.log("Another operation is running"); return false }
         let selected = bulbs.filter { id == "all" || $0.id.uuidString == id }
         guard !selected.isEmpty else { report("Add a bulb or choose a saved light."); return false }
@@ -32,12 +70,25 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         let groupWrite = PowerBatch(ids: selected.map(\.id)) { count, ms in
             Diagnostics.log("BLE dispatched \(count) writes in \(String(format: "%.2f", ms)) ms")
         }
+        let ids = selected.map(\.id)
+        func barrier(_ name: String) -> PowerBatch {
+            PowerBatch(ids: ids) { count, ms in
+                Diagnostics.log("BLE dispatched \(count) \(name) writes in \(String(format: "%.2f", ms)) ms")
+            }
+        }
+        let tones = looks.isEmpty ? nil : barrier("tone")
+        let levels = looks.isEmpty ? nil : barrier("brightness")
         let failures = await withTaskGroup(of: String?.self) { group in
             for bulb in selected {
                 let worker = workers[bulb.id] ?? HueController()
                 workers[bulb.id] = worker
                 worker.batch = groupWrite
                 worker.request = looks[bulb.id]
+                worker.editOwner = draining ? self : nil
+                worker.warming = prepareOnly
+                worker.fields = changes
+                worker.toneBatch = tones
+                worker.levelBatch = levels
                 group.addTask { await worker.execute(action, bulb: bulb) }
             }
             var errors: [String] = []
@@ -48,8 +99,10 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
             return errors
         }
         running = false
-        report(failures.isEmpty ? (selected.count == 1 ? "Light confirmed" : "\(selected.count) lights confirmed") : failures.joined(separator: "\n"))
-        WidgetStatus.update(failed: !failures.isEmpty)
+        if pendingEdit == nil {
+            report(failures.isEmpty ? (selected.count == 1 ? "Light confirmed" : "\(selected.count) lights confirmed") : failures.joined(separator: "\n"))
+            WidgetStatus.update(failed: !failures.isEmpty)
+        }
         return failures.isEmpty
     }
 
@@ -62,7 +115,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
             }
             operationTimeout = timeout
             DispatchQueue.main.asyncAfter(deadline: .now() + 9, execute: timeout)
-            control(bulb, action == .toggle ? nil : action == .on)
+            control(bulb, warming || action == .toggle ? nil : action == .on)
         }
         return ok ? nil : "\(bulb.name): \(message)"
     }
@@ -149,7 +202,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
            let power = cachedPower, central?.state == .poweredOn, DispatchTime.now() < reuseUntil {
             idleTimer?.cancel()
             Diagnostics.log("BLE reusing connection \(item.id.uuidString.suffix(4))")
-            if let desired { prepareWrite(device, power, desired) }
+            if request == nil, let desired { prepareWrite(device, power, desired) }
             else {
                 enter(.reading, "Reading current power…")
                 device.readValue(for: power)
@@ -205,12 +258,19 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         central = nil
     }
 
-    private func finish(_ text: String, confirmed: Bool = false) {
-        if let target { batch?.finished(target.id) }
+    private func finish(_ text: String, confirmed: Bool = false, superseded: Bool = false) {
+        if let target {
+            batch?.finished(target.id)
+            toneBatch?.finished(target.id)
+            levelBatch?.finished(target.id)
+        }
+        toneBatch = nil
+        levelBatch = nil
+        warming = false
         batch = nil
         request = nil
         setting = nil
-        if confirmed && pendingResult != nil && cachedPower != nil {
+        if (confirmed || superseded) && pendingResult != nil && cachedPower != nil {
             deadline?.cancel()
             let expiry = DispatchWorkItem { [weak self] in
                 guard let self, self.stage == .idle else { return }
@@ -232,7 +292,11 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
 
     private func fail(_ text: String) {
         guard !retried else { finish(text); return }
-        if let target { batch?.reconnecting(target.id) }
+        if let target {
+            batch?.reconnecting(target.id)
+            toneBatch?.reconnecting(target.id)
+            levelBatch?.reconnecting(target.id)
+        }
         retried = true
         releaseConnection()
         enter(.retry, text + " Retrying once…", seconds: 1)
@@ -359,7 +423,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         Diagnostics.log("BLE \(stage) power byte \(byte)")
         // Resolve a toggle once from the live read. Retry the same destination if
         // the first write succeeded but the confirmation was lost.
-        if pendingResult != nil && desired == nil { desired = !on }
+        if pendingResult != nil && !warming && desired == nil { desired = !on }
         if let desired, desired != on {
             guard stage == .reading else { fail("The bulb didn’t confirm the change."); return }
             prepareWrite(p, power, desired)
@@ -367,7 +431,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         }
         if let request {
             batch?.finished(target.id)
-            writeSetting(p, look: request, level: false)
+            writeSetting(p, look: request, level: !fields.contains(.tone))
             return
         }
         savePower(target, on: on)
@@ -377,8 +441,14 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         do {
             var current = Bulb.loadAll()
             let previous = current.first { $0.id == target.id }
-            let confirmed = Bulb(id: target.id, name: target.name, isOn: on, confirmed: Date(),
-                                 look: request ?? previous?.look)
+            var confirmed = Bulb(id: target.id, name: target.name, isOn: on, confirmed: Date(),
+                                 look: previous?.look, confirmedBrightness: previous?.brightness,
+                                 toneOnly: previous?.toneOnly)
+            if let request {
+                if fields.contains(.tone) { confirmed.look = request }
+                if fields.contains(.level) { confirmed.confirmedBrightness = request.brightness }
+                confirmed.toneOnly = confirmed.confirmedBrightness == nil
+            }
             if let index = current.firstIndex(where: { $0.id == confirmed.id }) {
                 current[index] = confirmed
             } else { current.append(confirmed) }
@@ -400,8 +470,18 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         adjustingLevel = level
         let bytes = level ? look.level : look.tone
         Diagnostics.log("BLE write \(id.uuidString) \(Array(bytes))")
-        enter(.settingWrite, "Applying light settings…")
-        p.writeValue(bytes, for: characteristic, type: .withResponse)
+        guard let gate = level ? levelBatch : toneBatch else { finish("Missing lighting group."); return }
+        verificationAttempt = 0
+        enter(.waiting, "Ready to adjust…")
+        gate.ready(p.identifier) { [weak self] in
+            guard let self, self.device === p, self.setting === characteristic, self.stage == .waiting else { return }
+            self.stage = .settingWrite
+            p.writeValue(bytes, for: characteristic, type: .withResponse)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.stage == .settingWrite, self.setting === characteristic else { return }
+                self.enter(.settingWrite, "Adjusting…")
+            }
+        }
     }
 
     private func verifySetting(_ p: CBPeripheral, _ characteristic: CBCharacteristic, _ error: Error?) {
@@ -411,9 +491,25 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         }
         Diagnostics.log("BLE read \(characteristic.uuid.uuidString) \(Array(data))")
         guard request.accepts(data, levelOnly: adjustingLevel) else {
-            fail("The bulb didn’t confirm the requested setting."); return
+            // A newer drag supersedes this sample. Carry the still-unconfirmed fields
+            // forward and keep the connection, without publishing the stale reading.
+            if let owner = editOwner, owner.pendingEdit != nil {
+                owner.pendingEdit?.fields.formUnion(fields)
+                finish("Newer adjustment queued", superseded: true)
+                return
+            }
+            // Some lamps report the previous value while fading. Only wait on mismatch.
+            if verificationAttempt < 3 {
+                verificationAttempt += 1
+                let delay = [0.06, 0.12, 0.24][verificationAttempt - 1]
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    guard let self, self.stage == .settingRead, self.setting === characteristic else { return }
+                    p.readValue(for: characteristic)
+                }
+            } else { fail("The bulb didn’t confirm the requested setting.") }
+            return
         }
-        if adjustingLevel { savePower(target, on: true) }
+        if adjustingLevel || !fields.contains(.level) { savePower(target, on: true) }
         else { writeSetting(p, look: request, level: true) }
     }
 
@@ -443,10 +539,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         if p === device, stage == .settingWrite, power === setting {
             if let error { problem(error, fallback: "Couldn’t apply the setting."); return }
             enter(.settingRead, "Confirming the new setting…")
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-                guard let self, self.stage == .settingRead, self.setting === power else { return }
-                p.readValue(for: power)
-            }
+            p.readValue(for: power)
             return
         }
         guard p === device, power.uuid == powerID, stage == .writing else { return }

@@ -7,7 +7,10 @@ struct LightEditor: View {
     @State var draft: LightLook
     @Environment(\.dismiss) private var dismiss
     @State private var attempted = false
-    @State private var applying = false
+    private func send(_ changes: LookFields) {
+        attempted = true
+        hue.editLive(id: id, look: draft, changes: changes)
+    }
 
     var body: some View {
         NavigationStack {
@@ -31,7 +34,10 @@ struct LightEditor: View {
                         HStack {
                             ForEach(0..<8, id: \.self) { i in
                                 let h = Double(i) / 8
-                                Button { draft.hue = h; draft.saturation = 0.9 } label: {
+                                Button {
+                                    if draft.hue == h && draft.saturation == 0.9 { send(.tone) }
+                                    else { draft.hue = h; draft.saturation = 0.9 }
+                                } label: {
                                     Circle().fill(Color(hue: h, saturation: 0.9, brightness: 1))
                                         .frame(maxWidth: 34).padding(.vertical, 5)
                                 }.accessibilityLabel(["Red","Orange","Lime","Green","Cyan","Blue","Purple","Pink"][i])
@@ -47,32 +53,23 @@ struct LightEditor: View {
                         Slider(value: $draft.brightness, in: 1...100, step: 1)
                             .accessibilityLabel("Brightness")
                     }.padding().background(.thinMaterial, in: RoundedRectangle(cornerRadius: 20))
-                    Text(attempted ? hue.message : "Preview only. Applying turns on the selected lights.")
+                    Text(attempted ? (hue.busy ? "Adjusting lights…" : hue.message) : "Changes are live and turn on the selected lights.")
                         .font(.footnote).foregroundStyle(.secondary)
-                }.padding(22).disabled(applying)
+                }.padding(22)
             }
             .background(LinearGradient(colors: [draft.color.opacity(0.18), Color.clear], startPoint: .top, endPoint: .center))
             .tint(draft.color)
-            .safeAreaInset(edge: .bottom) {
-                Button {
-                    applying = true
-                    attempted = true
-                    let settings = Dictionary(uniqueKeysWithValues: hue.bulbs.map { ($0.id, draft) })
-                    Task {
-                        let ok = await hue.run(.on, id: id, looks: settings)
-                        applying = false
-                        if ok { dismiss() }
-                    }
-                } label: {
-                    Text(applying ? "Applying…" : "Apply to \(title)")
-                        .font(.headline).foregroundStyle(Color.ink)
-                        .frame(maxWidth: .infinity).padding().background(draft.color, in: Capsule())
-                }.padding().disabled(hue.busy || applying)
+            .onAppear { hue.drain(id: id, prepare: true) }
+            .onChange(of: draft) { old, new in
+                var fields: LookFields = []
+                if old.white != new.white || old.tone != new.tone { fields.insert(.tone) }
+                if old.level != new.level { fields.insert(.level) }
+                if !fields.isEmpty { send(fields) }
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Cancel") { dismiss() }.disabled(applying) }
-        }.interactiveDismissDisabled(applying)
+            .toolbar { Button("Done") { dismiss() }.bold() }
+        }
     }
 }
 
