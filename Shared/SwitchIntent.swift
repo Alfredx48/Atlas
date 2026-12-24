@@ -5,30 +5,104 @@ import Foundation
 import UIKit
 #endif
 
-struct SwitchIntent: AppIntent {
-    static var title: LocalizedStringResource = "Switch bulb"
-    static var isDiscoverable: Bool { false }
+struct LightTarget: AppEntity {
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Light"
+    static var defaultQuery = LightQuery()
+    let id: String
+    let name: String
+    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
+    static let all = LightTarget(id: "all", name: "All lights")
+    init(id: String, name: String) { self.id = id; self.name = name }
+    init(_ bulb: Bulb) { self.init(id: bulb.id.uuidString, name: bulb.name) }
+}
 
+struct LightQuery: EntityQuery {
+    func suggestedEntities() async throws -> [LightTarget] {
+        [.all] + Bulb.loadAll().map(LightTarget.init)
+    }
+    func entities(for identifiers: [String]) async throws -> [LightTarget] {
+        let choices = try await suggestedEntities()
+        return identifiers.map { id in
+            choices.first { $0.id == id } ?? LightTarget(id: id, name: "Removed bulb")
+        }
+    }
+    func defaultResult() async -> LightTarget? { .all }
+}
+
+struct SwitchFailure: LocalizedError {
+    let errorDescription: String?
+}
+
+@MainActor
+private func applyPower(_ action: PowerAction, target: LightTarget?) async throws {
+    let id = target?.id ?? "all"
+    #if WIDGET_EXTENSION
+    Diagnostics.log("Intent ran in widget extension. Bluetooth skipped.")
+    WidgetStatus.update(failed: true)
+    throw SwitchFailure(errorDescription: "Open Light Switch and try again.")
+    #else
+    let state = UIApplication.shared.applicationState
+    let mode = state == .background ? "background" : (state == .active ? "active" : "inactive")
+    Diagnostics.log("Intent started in app, \(mode), \(action.rawValue) \(id.suffix(4))")
+    let hue = HueController.shared
+    guard !hue.busy else { throw SwitchFailure(errorDescription: "Another light operation is in progress.") }
+    let confirmed = await hue.run(action, id: id)
+    Diagnostics.log("Intent finished, confirmed=\(confirmed)")
+    if !confirmed { throw SwitchFailure(errorDescription: hue.message) }
+    #endif
+}
+
+struct TurnOnIntent: AppIntent {
+    static var title: LocalizedStringResource = "Turn On"
+    static var description = IntentDescription("Turn On one saved bulb or all lights. Leave Light empty for all.")
     @available(iOS 26.0, *)
     static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
-
-    @Parameter(title: "Bulb identifier") var identifier: String
+    @Parameter(title: "Light") var light: LightTarget?
     init() {}
-    init(id: UUID) { identifier = id.uuidString }
-
+    init(_ target: LightTarget) { light = target }
     @MainActor
     func perform() async throws -> some IntentResult {
-        #if WIDGET_EXTENSION
-        Diagnostics.log("Intent ran in widget extension. Bluetooth skipped.")
-        WidgetStatus.update(failed: true)
-        #else
-        let state = UIApplication.shared.applicationState
-        let mode = state == .background ? "background" : (state == .active ? "active" : "inactive")
-        Diagnostics.log("Intent started in app, \(mode), pid \(ProcessInfo.processInfo.processIdentifier)")
-        let confirmed = await HueController.shared.switchFromWidget(identifier)
-        Diagnostics.log("Intent finished, confirmed=\(confirmed)")
-        WidgetStatus.update(failed: !confirmed)
-        #endif
+        try await applyPower(.on, target: light)
+        return .result()
+    }
+}
+
+#if !WIDGET_EXTENSION
+@available(*, deprecated)
+extension TurnOnIntent: ForegroundContinuableIntent {}
+#endif
+
+struct TurnOffIntent: AppIntent {
+    static var title: LocalizedStringResource = "Turn Off"
+    static var description = IntentDescription("Turn Off one saved bulb or all lights. Leave Light empty for all.")
+    @available(iOS 26.0, *)
+    static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
+    @Parameter(title: "Light") var light: LightTarget?
+    init() {}
+    init(_ target: LightTarget) { light = target }
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        try await applyPower(.off, target: light)
+        return .result()
+    }
+}
+
+#if !WIDGET_EXTENSION
+@available(*, deprecated)
+extension TurnOffIntent: ForegroundContinuableIntent {}
+#endif
+
+struct SwitchIntent: AppIntent {
+    static var title: LocalizedStringResource = "Toggle"
+    static var description = IntentDescription("Toggle one saved bulb or all lights. Leave Light empty for all.")
+    @available(iOS 26.0, *)
+    static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
+    @Parameter(title: "Light") var light: LightTarget?
+    init() {}
+    init(_ target: LightTarget) { light = target }
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        try await applyPower(.toggle, target: light)
         return .result()
     }
 }
@@ -37,7 +111,6 @@ struct SwitchIntent: AppIntent {
 @available(*, deprecated)
 extension SwitchIntent: ForegroundContinuableIntent {}
 #endif
-
 enum WidgetStatus {
     private static var marker: URL? { Diagnostics.directory?.appendingPathComponent("switch-failed") }
     static var failed: Bool {

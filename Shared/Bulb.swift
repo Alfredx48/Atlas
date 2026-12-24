@@ -1,23 +1,28 @@
 import Foundation
 
-struct Bulb: Codable {
+struct Bulb: Codable, Identifiable {
     let id: UUID
-    let name: String
+    var name: String
     let isOn: Bool
     let confirmed: Date
 
-    static var file: URL {
-        get throws {
-            guard let directory = Diagnostics.directory else { throw CocoaError(.fileNoSuchFile) }
-            return directory.appendingPathComponent("bulb.json")
+    // Only the main app writes, on the main queue. Extensions read atomic snapshots.
+    static func loadAll() -> [Bulb] {
+        guard let directory = Diagnostics.directory else { return [] }
+        let decoder = JSONDecoder()
+        if let data = try? Data(contentsOf: directory.appendingPathComponent("bulbs.json")) {
+            return (try? decoder.decode([Bulb].self, from: data)) ?? []
         }
+        // Keep the paired bulb when updating from the single-bulb builds.
+        if let data = try? Data(contentsOf: directory.appendingPathComponent("bulb.json")),
+           let existing = try? decoder.decode(Bulb.self, from: data) { return [existing] }
+        return []
     }
 
-    static func load() -> Bulb? {
-        try? JSONDecoder().decode(Self.self, from: Data(contentsOf: file))
-    }
-
-    func save() throws {
-        try JSONEncoder().encode(self).write(to: Self.file, options: .atomic)
+    static func save(_ bulbs: [Bulb]) throws {
+        guard let directory = Diagnostics.directory else { throw CocoaError(.fileNoSuchFile) }
+        try JSONEncoder().encode(bulbs).write(to: directory.appendingPathComponent("bulbs.json"), options: .atomic)
     }
 }
+
+enum PowerAction: String { case on, off, toggle }
