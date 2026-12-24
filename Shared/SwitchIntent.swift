@@ -142,7 +142,7 @@ struct ApplyPresetIntent: AppIntent {
         #if WIDGET_EXTENSION
         Diagnostics.log("Color intent reached extension")
         WidgetStatus.update(failed: true)
-        throw SwitchFailure(errorDescription: "Open Light Switch and try again.")
+        return .result()
         #else
         let hue = HueController.shared
         guard let choice = ColorPreset.choices.first(where: { $0.id == preset }), !hue.busy else {
