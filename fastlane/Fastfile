@@ -1,0 +1,52 @@
+require "plist"
+require "shellwords"
+
+APP = "com.alfredx48.lightswitch"
+ROOT = File.expand_path("..", FastlaneCore::FastlaneFolder.path)
+PROJECT = File.join(ROOT, "LightSwitch.xcodeproj")
+
+lane :internal do
+  key = app_store_connect_api_key(
+    key_id: ENV.fetch("ASC_KEY_ID"),
+    issuer_id: ENV.fetch("ASC_ISSUER_ID"),
+    key_content: ENV.fetch("ASC_KEY_P8_BASE64"),
+    is_key_content_base64: true
+  )
+  number = latest_testflight_build_number(api_key: key, app_identifier: APP, initial_build_number: 0) + 1
+  profiles = {}
+  team = nil
+  { "LightSwitch" => APP, "LightWidget" => "#{APP}.widget" }.each do |target, identifier|
+    get_provisioning_profile(
+      api_key: key, app_identifier: identifier, force: false,
+      provisioning_name: "Light Switch Store #{target}", fail_on_name_taken: true
+    )
+    path = lane_context[SharedValues::SIGH_PROFILE_PATH]
+    profile = Plist.parse_xml(sh("security cms -D -i #{path.shellescape}", log: false))
+    team ||= profile.fetch("TeamIdentifier").first
+    grants = profile.fetch("Entitlements")
+    UI.user_error!("Wrong team or identifier for #{target}") unless
+      profile.fetch("TeamIdentifier").first == team && grants.fetch("application-identifier").end_with?(".#{identifier}")
+    UI.user_error!("Check the App Group on #{identifier}") unless
+      grants.fetch("com.apple.security.application-groups", []).include?("group.#{APP}")
+    profiles[identifier] = profile.fetch("Name")
+    update_code_signing_settings(
+      path: PROJECT, targets: [target], build_configurations: ["Release"],
+      use_automatic_signing: false, team_id: team,
+      code_sign_identity: "Apple Distribution", profile_name: profiles[identifier]
+    )
+  end
+
+  ipa = build_app(
+    project: PROJECT, scheme: "LightSwitch", configuration: "Release",
+    xcargs: "CURRENT_PROJECT_VERSION=#{number}",
+    output_directory: File.join(ROOT, "build"),
+    export_method: "app-store", skip_profile_detection: true,
+    export_options: {
+      teamID: team, signingStyle: "manual", signingCertificate: "Apple Distribution",
+      provisioningProfiles: profiles, manageAppVersionAndBuildNumber: false,
+      testFlightInternalTestingOnly: true
+    }
+  )
+  upload_to_testflight(api_key: key, ipa: ipa, app_identifier: APP,
+                       distribute_external: false, skip_waiting_for_build_processing: true)
+end
