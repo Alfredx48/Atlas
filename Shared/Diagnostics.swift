@@ -10,7 +10,7 @@ enum Diagnostics {
     static func log(_ message: String) {
         guard let directory else { return }
         let file = directory.appendingPathComponent("event-\(UUID().uuidString).txt")
-        let line = "\(Date().ISO8601Format()) [\(build)] \(message)"
+        let line = "\(Date().formatted(.iso8601.year().month().day().time(includingFractionalSeconds: true).timeZone(separator: .colon))) [\(build)] \(message)"
         try? line.write(to: file, atomically: true, encoding: .utf8)
     }
 

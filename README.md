@@ -1,6 +1,6 @@
 # Light Switch
 
-Personal SwiftUI app for iPhone. The first build tests installation and shared widget storage only. Bluetooth and intent controls are pending device tests.
+Personal SwiftUI app for iPhone. The current test controls one bulb inside the app. The widget remains a build and storage diagnostic.
 
 ## One-time setup
 
@@ -22,10 +22,10 @@ GitHub cannot show existing secret values. Use the originals from secure storage
 
 Push to main or use [Actions → iPhone → Run workflow](https://github.com/Alfredx48/LightSwitch/actions/workflows/ios.yml) on main. XcodeGen and Xcode 26.6 run on macOS. Fastlane takes the latest TestFlight number plus one and requests internal-only export. It can create matching profiles for these two IDs. Never force profile renewal. Check both the Actions result and Apple processing. Install from TestFlight and repeat before 90 days elapse.
 
-Open once, add the small or medium widget and compare build numbers. Return to the app and tap Refresh. Look for “Widget timeline loaded”. If missing, remove and re-add the widget, check App Groups on both IDs and copy the debug log. If no build appears, check processing and assign it to your internal group.
+Open once, add the small or medium widget and compare build numbers. Return to the app and open Debug log. Look for “Widget timeline loaded”. If missing, remove and re-add the widget, check App Groups on both IDs and copy the debug log. If no build appears, check processing and assign it to your internal group.
 
-## Pairing plan
+## Pairing and testing
 
-Wait for the single-bulb build. Keep the bulb powered, close Hue and stay nearby. Allow Bluetooth and accept iOS pairing if prompted. If pairing fails, check Bluetooth permissions and disconnect competing controllers before retrying. Avoid resetting the bulb.
+Tap **Scan for bulbs**, select one device and try **Off**, then **On**. Use **Check power** after reopening the app to verify reconnection. **Remove bulb** clears the local record only. Keep the bulb powered, close Hue and stay nearby. Allow Bluetooth and accept iOS pairing if prompted. If pairing fails, check Bluetooth permissions and disconnect competing controllers before retrying. Avoid resetting the bulb.
 
 [HueBLE](https://github.com/flip-dots/HueBLE/tree/main/HueBLE) and [hue-ble-ctl](https://github.com/Mic92/hue-ble-ctl) are protocol references only. Verify FE0F, the 932c32bd-0000 service and 0002 power characteristic on hardware before relying on them.
