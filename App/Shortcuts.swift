@@ -4,8 +4,8 @@ import SwiftUI
 struct LightShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: RecallSceneIntent(), phrases: [
-            "\(.applicationName) scene \(.$scene)",
-            "Run \(.$scene) with \(.applicationName)"
+            "\(.applicationName) scene \(\.$scene)",
+            "Run \(\.$scene) with \(.applicationName)"
         ], shortTitle: "Run Scene", systemImageName: "sparkles")
         // Avoid generic home automation commands that Siri routes to Apple Home.
         AppShortcut(intent: TurnOnIntent(), phrases: [
