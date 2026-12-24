@@ -36,3 +36,7 @@ Keep wall power on, close Hue and stand near the bulbs. Tap **Scan for bulbs**, 
 Check Bluetooth in Settings and allow Light Switch under Privacy & Security → Bluetooth. Move closer, close competing controllers and retry before considering a reset. An unreachable bulb and a busy bulb can look identical. For stale widgets, open the app once and remove and re-add the widget. Use **Debug log → Copy** to report issues. Look for “Intent started in app” and “confirmed=true”. If a build is missing, check Apple processing and the internal group assignment.
 
 Bluetooth protocol references include [HueBLE](https://github.com/flip-dots/HueBLE/tree/main/HueBLE) and [hue-ble-ctl](https://github.com/Mic92/hue-ble-ctl). The app uses CoreBluetooth directly.
+
+## Group timing
+
+Group commands prepare connections in parallel and send writes together when ready. The first ready bulb waits up to 1.5 seconds for stragglers. Late bulbs switch separately. Successful connections can be reused for 20 seconds. The debug log measures how long the app takes to send the writes, not when the lamps physically change.

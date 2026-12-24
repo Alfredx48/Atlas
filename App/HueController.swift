@@ -14,7 +14,11 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     private var pendingResult: CheckedContinuation<Bool, Never>?
     private var operationTimeout: DispatchWorkItem?
 
-    private var workers: [HueController] = []
+    private var workers: [UUID: HueController] = [:]
+    private var batch: PowerBatch?
+    private var cachedPower: CBCharacteristic?
+    private var idleTimer: DispatchWorkItem?
+    private var reuseUntil = DispatchTime.now()
     @Published private(set) var running = false
 
     @MainActor
@@ -25,9 +29,14 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         running = true
         report("Contacting \(selected.count) light(s)…")
         // Independent central connections keep an unreachable bulb from blocking the rest.
-        workers = selected.map { _ in HueController() }
+        let groupWrite = PowerBatch(ids: selected.map(\.id)) { count, ms in
+            Diagnostics.log("BLE dispatched \(count) writes in \(String(format: "%.2f", ms)) ms")
+        }
         let failures = await withTaskGroup(of: String?.self) { group in
-            for (worker, bulb) in zip(workers, selected) {
+            for bulb in selected {
+                let worker = workers[bulb.id] ?? HueController()
+                workers[bulb.id] = worker
+                worker.batch = groupWrite
                 group.addTask { await worker.execute(action, bulb: bulb) }
             }
             var errors: [String] = []
@@ -37,7 +46,6 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
             }
             return errors
         }
-        workers = []
         running = false
         report(failures.isEmpty ? "Confirmed by \(selected.count) light(s)." : failures.joined(separator: "\n"))
         WidgetStatus.update(failed: !failures.isEmpty)
@@ -65,7 +73,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     private let pairingHint = "Pairing was declined or unavailable. Stay close, try again and tap Pair if asked."
     private let denied = "Bluetooth access denied. Allow Light Switch in Settings → Privacy & Security → Bluetooth."
 
-    enum Stage { case idle, starting, scanning, connecting, services, characteristic, reading, writing, verifying, retry }
+    enum Stage { case idle, starting, scanning, connecting, services, characteristic, reading, waiting, writing, verifying, retry }
     @Published private(set) var stage: Stage = .idle
     @Published private(set) var bulbs = Bulb.loadAll()
     @Published private(set) var nearby: [Nearby] = []
@@ -79,8 +87,14 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     private var desired: Bool?
     private var retried = false
 
+    private func closeWarmConnections() {
+        for worker in workers.values { worker.releaseConnection() }
+        workers.removeAll()
+    }
+
     func scan() {
         guard !busy else { return }
+        closeWarmConnections()
         nearby = []
         begin(nil, power: nil)
     }
@@ -92,6 +106,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
 
     func control(_ bulb: Bulb, _ power: Bool?) {
         guard !busy else { return }
+        workers.removeValue(forKey: bulb.id)?.releaseConnection()
         begin(Nearby(id: bulb.id, name: bulb.name, signal: nil), power: power)
     }
 
@@ -102,7 +117,10 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
             let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { report("Enter a name."); return }
             updated[index].name = trimmed
-        } else { updated.remove(at: index) }
+        } else {
+            workers.removeValue(forKey: bulb.id)?.releaseConnection()
+            updated.remove(at: index)
+        }
         do {
             try Bulb.save(updated)
             bulbs = updated
@@ -120,10 +138,19 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         if let item {
             Diagnostics.log("BLE selected \(item.id.uuidString.suffix(4)), requested \(power.map { $0 ? "on" : "off" } ?? "read")")
         }
-        if central?.state == .poweredOn {
+        if let item, let device, device.identifier == item.id, device.state == .connected,
+           let power = cachedPower, central?.state == .poweredOn, DispatchTime.now() < reuseUntil {
+            idleTimer?.cancel()
+            Diagnostics.log("BLE reusing connection \(item.id.uuidString.suffix(4))")
+            if let desired { prepareWrite(device, power, desired) }
+            else {
+                enter(.reading, "Reading current power…")
+                device.readValue(for: power)
+            }
+        } else if stage == .scanning && central?.state == .poweredOn {
             central?.stopScan()
             startOperation()
-        } else { startCentral() }
+        } else { releaseConnection(); startCentral() }
     }
 
     private func report(_ text: String) {
@@ -157,6 +184,9 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
 
     private func releaseConnection() {
         deadline?.cancel()
+        idleTimer?.cancel()
+        idleTimer = nil
+        cachedPower = nil
         device?.delegate = nil
         central?.delegate = nil
         if central?.state == .poweredOn {
@@ -168,7 +198,18 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     }
 
     private func finish(_ text: String, confirmed: Bool = false) {
-        releaseConnection()
+        if let target { batch?.finished(target.id) }
+        batch = nil
+        if confirmed && pendingResult != nil && cachedPower != nil {
+            deadline?.cancel()
+            let expiry = DispatchWorkItem { [weak self] in
+                guard let self, self.stage == .idle else { return }
+                self.releaseConnection()
+            }
+            idleTimer = expiry
+            reuseUntil = .now() + 20
+            DispatchQueue.main.asyncAfter(deadline: reuseUntil, execute: expiry)
+        } else { releaseConnection() }
         stage = .idle
         report(text)
         operationTimeout?.cancel()
@@ -181,6 +222,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
 
     private func fail(_ text: String) {
         guard !retried else { finish(text); return }
+        if let target { batch?.reconnecting(target.id) }
         retried = true
         releaseConnection()
         enter(.retry, text + " Retrying once…", seconds: 1)
@@ -188,6 +230,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
 
     func centralManagerDidUpdateState(_ manager: CBCentralManager) {
         guard manager === central else { return }
+        if stage == .idle { releaseConnection(); return }
         Diagnostics.log("BLE manager state \(manager.state.rawValue)")
         switch manager.state {
         case .poweredOn: if stage == .starting { startOperation() }
@@ -248,6 +291,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
 
     func centralManager(_ manager: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
         guard manager === central, peripheral === device else { return }
+        if stage == .idle { releaseConnection(); return }
         problem(error, fallback: "Bulb disconnected.")
     }
 
@@ -284,6 +328,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         guard power.properties.contains(.read), power.properties.contains(.write) else {
             finish("This bulb doesn’t support confirmed power reads and writes."); return
         }
+        cachedPower = power
         // A protected read lets iOS negotiate encryption and present its pairing sheet.
         enter(.reading, "Reading power. Tap Pair if prompted.", seconds: 30)
         p.readValue(for: power)
@@ -303,8 +348,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         if pendingResult != nil && desired == nil { desired = !on }
         if let desired, desired != on {
             guard stage == .reading else { fail("The bulb didn’t confirm the change."); return }
-            enter(.writing, desired ? "Turning on…" : "Turning off…", seconds: 25)
-            p.writeValue(Data([desired ? 1 : 0]), for: power, type: .withResponse)
+            prepareWrite(p, power, desired)
             return
         }
         let confirmed = Bulb(id: target.id, name: target.name, isOn: on, confirmed: Date())
@@ -318,6 +362,28 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
             nearby.removeAll { $0.id == confirmed.id }
             finish(on ? "Bulb confirmed on." : "Bulb confirmed off.", confirmed: true)
         } catch { finish("Power was read, but shared storage is unavailable.") }
+    }
+
+    private func prepareWrite(_ p: CBPeripheral, _ power: CBCharacteristic, _ on: Bool) {
+        guard let batch else { finish("Missing power command."); return }
+        let data = Data([on ? 1 : 0])
+        enter(.waiting, "Ready to switch…")
+        batch.ready(p.identifier) { [weak self] in
+            guard let self, self.device === p, self.stage == .waiting else { return }
+            // Keep disk I/O outside this loop. Start the response deadline on the next turn.
+            self.stage = .writing
+            p.writeValue(data, for: power, type: .withResponse)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.device === p, self.stage == .writing else { return }
+                self.enter(.writing, on ? "Turning on…" : "Turning off…")
+            }
+        }
+    }
+
+    func peripheral(_ p: CBPeripheral, didModifyServices invalidatedServices: [CBService]) {
+        guard p === device, invalidatedServices.contains(where: { $0.uuid == serviceID }) else { return }
+        if stage == .idle { releaseConnection() }
+        else { fail("The bulb changed its Bluetooth services.") }
     }
 
     func peripheral(_ p: CBPeripheral, didWriteValueFor power: CBCharacteristic, error: Error?) {
