@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Local WSL only. Never run this helper in Actions.
+set -euo pipefail
+umask 077
+dir="$HOME/.light-switch-signing"
+downloads="$(wslpath -u "$(powershell.exe -NoProfile -Command '[Environment]::GetFolderPath("UserProfile")' | tr -d '\r\n')")/Downloads"
+mkdir -p "$dir"
+cd "$dir"
+case "${1:-}" in
+  request)
+    test ! -e distribution.key && test ! -e "$downloads/LightSwitch.certSigningRequest" || {
+      echo 'A request or key already exists. Keeping it unchanged.' >&2; exit 1; }
+    openssl req -new -newkey rsa:2048 -noenc -keyout distribution.key \
+      -subj '/CN=Light Switch Distribution' -out "$downloads/LightSwitch.certSigningRequest"
+    echo 'Upload LightSwitch.certSigningRequest from Downloads to Apple.'
+    ;;
+  certificate)
+    test ! -e distribution.p12 || { echo 'Keeping existing .p12 unchanged.' >&2; exit 1; }
+    openssl x509 -inform DER -in "$downloads/${2:-distribution.cer}" -out distribution.pem
+    openssl x509 -in distribution.pem -noout -subject | grep -q 'Apple Distribution' || {
+      echo 'Select an Apple Distribution certificate.' >&2; exit 1; }
+    openssl pkcs12 -export -inkey distribution.key -in distribution.pem \
+      -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 -out pending.p12
+    mv pending.p12 distribution.p12
+    base64 -w0 distribution.p12 | clip.exe
+    echo 'Paste into DIST_CERT_P12_BASE64. Save the export password as DIST_CERT_PASSWORD.'
+    ;;
+  copy)
+    file="${2:-$dir/distribution.p12}"
+    if [[ "$file" != /* ]]; then file="$downloads/$file"; fi
+    case "$file" in
+      *.p8|*.p12) test -s "$file" && base64 -w0 "$file" | clip.exe || exit 1 ;;
+      *) echo 'Choose a .p8 or .p12 file.' >&2; exit 1 ;;
+    esac
+    echo 'Base64 copied. Paste only into the matching GitHub environment secret.'
+    ;;
+  *) echo 'Use request, certificate [filename.cer], or copy [filename.p8 or filename.p12].' >&2; exit 1 ;;
+esac
