@@ -29,6 +29,7 @@ struct Home: View {
                             .listRowInsets(EdgeInsets())
                             .listRowBackground(Color.clear)
                     }
+                    ScenesSection(hue: hue)
                     Section("My lights") {
                         ForEach(hue.bulbs) { bulb in
                             bulbRow(bulb)

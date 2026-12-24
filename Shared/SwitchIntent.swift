@@ -125,6 +125,7 @@ enum WidgetStatus {
         }
         WidgetCenter.shared.reloadTimelines(ofKind: "LightSwitch")
         WidgetCenter.shared.reloadTimelines(ofKind: "LightSwitch.Colors")
+        WidgetCenter.shared.reloadTimelines(ofKind: "LightSwitch.Scenes")
     }
 }
 
@@ -159,4 +160,53 @@ struct ApplyPresetIntent: AppIntent {
 #if !WIDGET_EXTENSION
 @available(*, deprecated)
 extension ApplyPresetIntent: ForegroundContinuableIntent {}
+#endif
+
+struct SceneChoice: AppEntity {
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Lighting scene"
+    static var defaultQuery = SceneQuery()
+    let id: String
+    let name: String
+    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
+    init(_ scene: LightScene) { id = scene.id.uuidString; name = scene.name }
+}
+
+struct SceneQuery: EntityQuery {
+    func suggestedEntities() async throws -> [SceneChoice] {
+        try LightScene.read().map(SceneChoice.init)
+    }
+    func entities(for identifiers: [String]) async throws -> [SceneChoice] {
+        try await suggestedEntities().filter { identifiers.contains($0.id) }
+    }
+}
+
+struct RecallSceneIntent: AppIntent {
+    static var title: LocalizedStringResource = "Run Scene"
+    @available(iOS 26.0, *)
+    static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
+    @Parameter(title: "Scene") var scene: SceneChoice
+    init() {}
+    init(_ value: LightScene) { scene = SceneChoice(value) }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        #if WIDGET_EXTENSION
+        Diagnostics.log("Scene intent reached widget extension")
+        WidgetStatus.update(failed: true)
+        return .result()
+        #else
+        let hue = HueController.shared
+        guard !hue.busy, let saved = try LightScene.read().first(where: { $0.id.uuidString == scene.id }) else {
+            throw SwitchFailure(errorDescription: "Lights busy or scene unavailable.")
+        }
+        Diagnostics.log("Intent recalling scene \(saved.id.uuidString.suffix(4))")
+        guard await hue.run(.on, scene: saved) else { throw SwitchFailure(errorDescription: hue.message) }
+        return .result()
+        #endif
+    }
+}
+
+#if !WIDGET_EXTENSION
+@available(*, deprecated)
+extension RecallSceneIntent: ForegroundContinuableIntent {}
 #endif

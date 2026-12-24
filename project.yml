@@ -14,7 +14,7 @@ targets:
   LightSwitch:
     type: application
     platform: iOS
-    sources: [App, Shared/Diagnostics.swift, Shared/Bulb.swift, Shared/LightLook.swift, Shared/Palette.swift, Shared/SwitchIntent.swift]
+    sources: [App, Shared/Diagnostics.swift, Shared/Bulb.swift, Shared/LightLook.swift, Shared/LightScene.swift, Shared/Palette.swift, Shared/SwitchIntent.swift]
     settings:
       base:
         TARGETED_DEVICE_FAMILY: "1"
@@ -30,7 +30,7 @@ targets:
   LightWidget:
     type: app-extension
     platform: iOS
-    sources: [Widget, Shared/Diagnostics.swift, Shared/Bulb.swift, Shared/LightLook.swift, Shared/Palette.swift, Shared/SwitchIntent.swift]
+    sources: [Widget, Shared/Diagnostics.swift, Shared/Bulb.swift, Shared/LightLook.swift, Shared/LightScene.swift, Shared/Palette.swift, Shared/SwitchIntent.swift]
     settings:
       base:
         TARGETED_DEVICE_FAMILY: "1"

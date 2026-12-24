@@ -177,6 +177,7 @@ struct LightWidgets: WidgetBundle {
     var body: some Widget {
         LightWidget()
         ColorsWidget()
+        ScenesWidget()
         AllLightsControl()
     }
 }

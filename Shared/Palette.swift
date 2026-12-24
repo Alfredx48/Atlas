@@ -51,3 +51,17 @@ struct ColorPreset: Identifiable {
         ColorPreset(id: "Dusk", look: LightLook(hue: 0.63, brightness: 30))
     ]
 }
+
+struct SceneSwatch: View {
+    let scene: LightScene
+    var body: some View {
+        let colors = scene.lamps.map { $0.on ? ($0.tone?.color ?? Color.amber) : Color.gray }
+        ZStack(alignment: .bottomLeading) {
+            LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+            LinearGradient(colors: [.clear, .black.opacity(0.78)], startPoint: .top, endPoint: .bottom)
+            Text(scene.name).font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.65)
+                .foregroundStyle(.white).padding(8)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}

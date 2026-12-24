@@ -3,6 +3,10 @@ import SwiftUI
 
 struct LightShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: RecallSceneIntent(), phrases: [
+            "\(.applicationName) scene \(.$scene)",
+            "Run \(.$scene) with \(.applicationName)"
+        ], shortTitle: "Run Scene", systemImageName: "sparkles")
         // Avoid generic home automation commands that Siri routes to Apple Home.
         AppShortcut(intent: TurnOnIntent(), phrases: [
             "\(.applicationName) glow",
@@ -29,6 +33,9 @@ struct SiriGuide: View {
                 command("Light Switch glow", "Turn all bulbs on")
                 command("Light Switch blackout", "Turn all bulbs off")
                 command("Light Switch flip", "Reverse each bulb’s current state")
+            }
+            Section("Saved scenes") {
+                Text("For a scene named Sunset, try “Siri, Light Switch scene Sunset”. You can also pick Run Scene in Shortcuts.")
             }
             Section("If Siri opens Apple Home") {
                 Text("Try “Run glow in Light Switch”. If Siri still chooses Home, give the action a personal shortcut name.")

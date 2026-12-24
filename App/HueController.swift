@@ -60,9 +60,13 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     }
 
     @MainActor
-    func run(_ action: PowerAction, id: String = "all", looks: [UUID: LightLook] = [:], changes: LookFields = .both, prepareOnly: Bool = false) async -> Bool {
+    func run(_ action: PowerAction, id: String = "all", looks: [UUID: LightLook] = [:], changes: LookFields = .both, prepareOnly: Bool = false, scene: LightScene? = nil) async -> Bool {
         guard !busy else { Diagnostics.log("Another operation is running"); return false }
-        let selected = bulbs.filter { id == "all" || $0.id.uuidString == id }
+        let plan = Dictionary((scene?.lamps ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let selected = bulbs.filter { bulb in
+            if scene != nil { return plan[bulb.id] != nil }
+            return id == "all" || bulb.id.uuidString == id
+        }
         guard !selected.isEmpty else { report("Add a bulb or choose a saved light."); return false }
         running = true
         report("Contacting \(selected.count) light(s)…")
@@ -76,20 +80,22 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
                 Diagnostics.log("BLE dispatched \(count) \(name) writes in \(String(format: "%.2f", ms)) ms")
             }
         }
-        let tones = looks.isEmpty ? nil : barrier("tone")
-        let levels = looks.isEmpty ? nil : barrier("brightness")
+        let tones = looks.isEmpty && scene == nil ? nil : barrier("tone")
+        let levels = looks.isEmpty && scene == nil ? nil : barrier("brightness")
         let failures = await withTaskGroup(of: String?.self) { group in
             for bulb in selected {
                 let worker = workers[bulb.id] ?? HueController()
                 workers[bulb.id] = worker
                 worker.batch = groupWrite
-                worker.request = looks[bulb.id]
+                let lamp = plan[bulb.id]
+                let command: PowerAction = lamp.map { $0.on ? .on : .off } ?? action
+                worker.request = lamp?.settings ?? looks[bulb.id]
                 worker.editOwner = draining ? self : nil
                 worker.warming = prepareOnly
-                worker.fields = changes
+                worker.fields = lamp?.fields ?? changes
                 worker.toneBatch = tones
                 worker.levelBatch = levels
-                group.addTask { await worker.execute(action, bulb: bulb) }
+                group.addTask { await worker.execute(command, bulb: bulb) }
             }
             var errors: [String] = []
             for await error in group {
@@ -431,6 +437,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         }
         if let request {
             batch?.finished(target.id)
+            if !fields.contains(.tone) { toneBatch?.finished(target.id) }
             writeSetting(p, look: request, level: !fields.contains(.tone))
             return
         }

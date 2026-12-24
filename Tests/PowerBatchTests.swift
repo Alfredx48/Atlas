@@ -56,6 +56,21 @@ struct PowerBatchTests {
         look.brightness = 17
         level.merge(look, changes: .level)
         precondition(level.fields == .level && level.look.brightness == 17)
+        let bulb = Bulb(id: a, name: "Lamp", isOn: true, confirmed: Date(), look: look)
+        var lamp = SceneLamp(bulb)
+        precondition(lamp.settings == look && lamp.fields == .both)
+        lamp.on = false
+        precondition(lamp.settings == nil && lamp.fields.isEmpty)
+        lamp.on = true
+        lamp.tone = nil
+        precondition(lamp.fields == .level)
+        lamp.brightness = nil
+        precondition(lamp.settings == nil)
+        let scene = LightScene(name: "Sunset", lamps: [lamp])
+        let encoded = try! JSONEncoder().encode(scene)
+        let restored = try! JSONDecoder().decode(LightScene.self, from: encoded)
+        precondition(restored.id == scene.id && restored.lamps.first?.id == a)
+        print("Scene checks passed")
         print("Live edit checks passed")
         print("Color encoding checks passed")
         print("Power batch checks passed")
