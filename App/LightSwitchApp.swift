@@ -209,29 +209,19 @@ struct Home: View {
                     }
                 }
                 if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-                Group {
-                    if let pendingPower {
-                        HStack {
-                            ProgressView()
-                            Text(pendingPower == .on ? "Turning on…" : "Turning off…")
-                        }.font(.subheadline).frame(minWidth: 126, minHeight: 52)
-                    } else if missing > 0 || (lit && active.count < hue.bulbs.count) {
-                        HStack(spacing: 6) {
-                            groupPower(.off, compact: true)
-                            groupPower(.on, compact: true)
-                        }
-                    } else {
-                        groupPower(lit ? .off : .on, compact: false)
-                            .id(lit)
-                            .contextMenu {
-                                Button("Turn all lights off") { setAll(.off) }
-                                Button("Turn all lights on") { setAll(.on) }
-                            }
-                            .accessibilityAction(named: Text(lit ? "Turn all lights on" : "Turn all lights off")) {
-                                setAll(lit ? .on : .off)
-                            }
-                    }
+                Button { setAll(.toggle) } label: {
+                    powerIcon(lit: lit, color: glow, size: 64, pending: pendingPower != nil)
                 }
+                .buttonStyle(.plain)
+                .contextMenu {
+                    Button("Turn all lights off") { setAll(.off) }
+                    Button("Turn all lights on") { setAll(.on) }
+                }
+                .accessibilityLabel("Toggle all lights")
+                .accessibilityValue(pendingPower == nil ? "\(active.count) of \(hue.bulbs.count) on" : "Updating")
+                .accessibilityHint("If any lights are on, turns all off. Otherwise, turns all on.")
+                .accessibilityAction(named: "Turn all lights off") { setAll(.off) }
+                .accessibilityAction(named: "Turn all lights on") { setAll(.on) }
                 .disabled(hue.busy || pendingPower != nil)
                 .opacity(hue.busy && pendingPower == nil ? 0.5 : 1)
             }
@@ -285,31 +275,25 @@ struct Home: View {
         }
     }
 
-    private func groupPower(_ action: PowerAction, compact: Bool) -> some View {
-        Button { setAll(action) } label: {
-            HStack(spacing: 6) {
-                if !compact { Image(systemName: "power") }
-                Text(compact ? (action == .on ? "On" : "Off") : (action == .on ? "Turn on" : "Turn off"))
+    private func powerIcon(lit: Bool, color: Color, size: CGFloat, pending: Bool = false) -> some View {
+        ZStack {
+            if pending {
+                ProgressView().tint(lit ? Color.black : .white)
+            } else {
+                Image(systemName: "power").font(.system(size: size * 0.42, weight: .semibold))
+                    .foregroundStyle(lit ? Color.black : .white)
             }
-            .font(.headline)
-            .padding(.horizontal, 8)
-            .frame(minWidth: compact ? 60 : 126, minHeight: 52)
-            .foregroundStyle(Color.black)
-            .background(Color.amber, in: Capsule())
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(action == .on ? "Turn all lights on" : "Turn all lights off")
+        .frame(width: size, height: size)
+        .background(lit ? color.mix(with: .white, by: 0.48) : .white.opacity(0.09), in: Circle())
+        .overlay(Circle().stroke(.white.opacity(0.22)))
+        .shadow(color: lit ? color.opacity(0.32) : .clear, radius: size * 0.22)
+        .contentShape(Circle())
     }
 
     private func power(_ id: String, title: String, lit: Bool, color: Color, size: CGFloat) -> some View {
         Button { Task { await hue.run(.toggle, id: id) } } label: {
-            Image(systemName: "power").font(.system(size: size * 0.42, weight: .semibold))
-                .foregroundStyle(lit ? Color.black : .white)
-                .frame(width: size, height: size)
-                .background(lit ? color.mix(with: .white, by: 0.48) : .white.opacity(0.09), in: Circle())
-                .overlay(Circle().stroke(.white.opacity(0.22)))
-                .shadow(color: lit ? color.opacity(0.32) : .clear, radius: size * 0.22)
+            powerIcon(lit: lit, color: color, size: size)
         }
         .disabled(hue.busy).opacity(hue.busy ? 0.5 : 1)
         .accessibilityLabel("Toggle \(title)")
