@@ -21,8 +21,7 @@ struct Home: View {
     @State private var room = ""
     @State private var removing: Bulb?
 
-    @State private var level: Double?
-    @State private var dragging = false
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -32,6 +31,12 @@ struct Home: View {
                     HStack {
                         Text("Light Switch").font(.system(.largeTitle, design: .rounded, weight: .bold))
                         Spacer()
+                        if !hue.bulbs.isEmpty {
+                            Button { Task { await refresh() } } label: {
+                                Image(systemName: "arrow.clockwise").font(.title3)
+                                    .frame(width: 44, height: 44).background(.white.opacity(0.08), in: Circle())
+                            }.disabled(hue.busy).accessibilityLabel("Refresh all lights")
+                        }
                         NavigationLink { settings } label: {
                             Image(systemName: "gearshape").font(.title3)
                                 .frame(width: 44, height: 44).background(.white.opacity(0.08), in: Circle())
@@ -82,9 +87,14 @@ struct Home: View {
             .confirmationDialog("Remove from Light Switch?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { bulb in
                 Button("Remove \(bulb.name)", role: .destructive) { hue.edit(bulb, name: nil) }
             }
-            .onChange(of: hue.running) { _, running in if !running && !dragging { level = nil } }
+            .refreshable { await refresh() }
             .onAppear { Diagnostics.log("App view appeared") }
         }
+    }
+
+    @MainActor private func refresh() async {
+        guard !hue.busy, !hue.bulbs.isEmpty else { return }
+        _ = await hue.run(.on, capture: true)
     }
 
     @ViewBuilder private var status: some View {
@@ -94,6 +104,11 @@ struct Home: View {
                 Text(hue.message).font(.footnote).lineLimit(4)
                 Spacer()
                 if hue.busy && !hue.running { Button("Stop") { hue.cancel() } }
+                if !hue.busy {
+                    Button { hue.dismissMessage() } label: {
+                        Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
+                    }.accessibilityLabel("Dismiss message")
+                }
             }.padding().background(.regularMaterial)
         }
     }
@@ -101,6 +116,17 @@ struct Home: View {
     private var settings: some View {
         List {
             discovery
+            if !hue.bulbs.isEmpty {
+                Section("Detected controls") {
+                    ForEach(hue.bulbs) { bulb in
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(bulb.label(in: hue.bulbs)).font(.headline)
+                            Text(bulb.controls?.summary ?? "Refresh lights to check")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
             Section("Personalize") {
                 NavigationLink { LayoutEditor(bulbs: hue.bulbs) } label: {
                     Label("Widget layout", systemImage: "square.grid.2x2")
@@ -125,7 +151,8 @@ struct Home: View {
         let second = active.last?.glow ?? glow
         let levels = active.compactMap(\.brightness)
         let mean = levels.reduce(0,+) / Double(max(1, levels.count))
-        let value = level ?? (levels.isEmpty ? 1 : mean)
+        let level = hue.pendingLevel
+        let value = max(1, min(100, level ?? (levels.isEmpty ? 1 : mean)))
         let label = level != nil ? "Setting \(Int(value))%" :
             (!lit ? "Off" : (levels.count != active.count ? "—" :
                 (Set(levels).count > 1 ? "Mixed" : "\(Int(mean.rounded()))%")))
@@ -137,6 +164,12 @@ struct Home: View {
                         Circle().fill(lit ? glow : .gray).frame(width: 7, height: 7)
                         Text("\(active.count) of \(hue.bulbs.count) on").font(.subheadline.weight(.medium))
                     }.foregroundStyle(.white.opacity(0.8))
+                    if let oldest = hue.bulbs.map(\.confirmed).min() {
+                        HStack(spacing: 4) {
+                            Text("Last known")
+                            Text(oldest, style: .relative)
+                        }.font(.caption).foregroundStyle(.white.opacity(0.78))
+                    }
                 }
                 Spacer()
                 power("all", title: "all lights", lit: lit, color: glow, size: 68)
@@ -144,18 +177,15 @@ struct Home: View {
             HStack(spacing: 12) {
                 Image(systemName: "sun.max.fill").foregroundStyle(.white)
                 Slider(value: Binding(get: { value }, set: { newValue in
-                    level = newValue
                     hue.editLive(id: "all", look: LightLook(brightness: newValue), changes: .level)
-                }), in: 1...100, step: 1, onEditingChanged: { editing in
-                    dragging = editing
-                    if !editing && !hue.running { level = nil }
-                })
+                }), in: 1...100, step: 1)
+                .accessibilityValue(label)
                 .tint(.white).accessibilityLabel("All lights brightness")
                 .accessibilityHint("Turns on all lights and keeps their colors")
                 Text(label).font(.subheadline.weight(.semibold).monospacedDigit())
                     .contentTransition(.numericText()).lineLimit(1).minimumScaleFactor(0.7)
             }
-            HStack(spacing: 8) {
+            adaptiveRow {
                 Button {
                     editor = EditorTarget(id: "all", title: "All lights",
                                           draft: active.first?.editorLook ?? hue.bulbs.first?.editorLook ?? LightLook())
@@ -166,7 +196,7 @@ struct Home: View {
                         Text("Color")
                     }.padding(.horizontal, 16).frame(height: 44).background(.white.opacity(0.12), in: Capsule())
                 }
-                Spacer()
+                if !typeSize.isAccessibilitySize { Spacer() }
                 ForEach(["On","Off"], id: \.self) { title in
                     Button(title) { Task { await hue.run(title == "On" ? .on : .off) } }
                         .frame(minWidth: 54, minHeight: 44).background(.white.opacity(0.1), in: Capsule())
@@ -193,7 +223,7 @@ struct Home: View {
             Image(systemName: "power").font(.system(size: size * 0.42, weight: .semibold))
                 .foregroundStyle(lit ? Color.black : .white)
                 .frame(width: size, height: size)
-                .background(lit ? color : .white.opacity(0.09), in: Circle())
+                .background(lit ? color.mix(with: .white, by: 0.36) : .white.opacity(0.09), in: Circle())
                 .overlay(Circle().stroke(.white.opacity(0.22)))
                 .shadow(color: lit ? color.opacity(0.32) : .clear, radius: size * 0.22)
         }
@@ -202,23 +232,34 @@ struct Home: View {
         .accessibilityValue(lit ? "On" : "Off")
     }
 
+    private var adaptiveRow: AnyLayout {
+        typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) :
+            AnyLayout(HStackLayout(spacing: 8))
+    }
+
     private func bulbRow(_ bulb: Bulb) -> some View {
         let title = bulb.label(in: hue.bulbs)
         let id = bulb.id.uuidString
-        return HStack(spacing: 10) {
+        return adaptiveRow {
             Button {
                 editor = EditorTarget(id: id, title: title, draft: bulb.editorLook)
             } label: {
                 HStack(spacing: 12) {
                     LampMark(color: bulb.glow, lit: bulb.isOn)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(title).font(.headline).lineLimit(1)
+                        Text(title).font(.headline).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                         HStack(spacing: 4) {
                             Text(bulb.isOn ? "On" : "Off")
                             if bulb.isOn, let brightness = bulb.brightness { Text("· \(Int(brightness.rounded()))%") }
-                            Text("·")
-                            Text(bulb.confirmed, style: .time)
+                            if !typeSize.isAccessibilitySize {
+                                Text("·")
+                                Text(bulb.confirmed, style: .relative)
+                            }
                         }.font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.75)
+                        if hue.unreachable.contains(bulb.id) {
+                            Label("Last known", systemImage: "exclamationmark.triangle")
+                                .font(.caption).foregroundStyle(Color.amber)
+                        }
                     }
                     Spacer(minLength: 0)
                 }.contentShape(Rectangle())
@@ -253,7 +294,7 @@ struct Home: View {
                 }.disabled(hue.busy && hue.stage != .scanning)
             }
         } header: { Text("Add a Hue bulb") } footer: {
-            Text("Keep wall power on, close Hue and stay near the bulb. Tap Pair if asked.")
+            Text("Check for Bluetooth on the packaging. Keep wall power on, close Hue, stay nearby and tap Pair if asked. Zigbee-only bulbs need a bridge. A Matter logo alone does not confirm Bluetooth light control.")
         }
     }
 

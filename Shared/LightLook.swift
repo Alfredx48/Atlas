@@ -57,7 +57,35 @@ struct LiveEdit {
     var fields: LookFields
 
     mutating func merge(_ next: LightLook, changes: LookFields) {
-        look = next
+        let level = look.brightness
+        if changes.contains(.tone) { look = next }
+        look.brightness = changes.contains(.level) ? next.brightness : level
         fields.formUnion(changes)
+    }
+}
+
+// Only adjacent samples for the same target can be coalesced.
+struct EditQueue {
+    private var items: [(id: String, edit: LiveEdit)] = []
+    var isEmpty: Bool { items.isEmpty }
+
+    mutating func append(id: String, look: LightLook, changes: LookFields) {
+        if items.last?.id == id {
+            items[items.count - 1].edit.merge(look, changes: changes)
+        } else {
+            items.append((id, LiveEdit(look: look, fields: changes)))
+        }
+    }
+
+    mutating func pop() -> (id: String, edit: LiveEdit)? {
+        items.isEmpty ? nil : items.removeFirst()
+    }
+
+    mutating func supersede(id: String, previous: LightLook, fields: LookFields) -> Bool {
+        guard items.first?.id == id else { return false }
+        var combined = LiveEdit(look: previous, fields: fields)
+        combined.merge(items[0].edit.look, changes: items[0].edit.fields)
+        items[0].edit = combined
+        return true
     }
 }

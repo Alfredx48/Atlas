@@ -4,6 +4,9 @@ import AppIntents
 
 struct ScenesSection: View {
     @ObservedObject var hue: HueController
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var feedbackID = ""
+    @State private var feedback = ""
     @State private var scenes: [LightScene] = []
     @State private var editing: LightScene?
     @State private var error = ""
@@ -20,7 +23,7 @@ struct ScenesSection: View {
                         Text("Gallery")
                         Image(systemName: "chevron.right").font(.caption.bold())
                     }.font(.subheadline.bold()).foregroundStyle(Color.amber).frame(height: 44)
-                }.disabled(hue.busy || !error.isEmpty)
+                }.disabled(!error.isEmpty)
                 Menu {
                     Button {
                         editing = LightScene(lamps: hue.bulbs.map(SceneLamp.init))
@@ -43,9 +46,9 @@ struct ScenesSection: View {
                         let palette = scene.lamps.map { $0.on ? ($0.tone?.color ?? Color.amber) : Color.gray }
                         ZStack(alignment: .topTrailing) {
                             Button {
-                                Task { await hue.run(.on, scene: scene) }
+                                apply(scene, key: scene.id.uuidString)
                             } label: {
-                                card(scene.name, palette: palette) {
+                                card(scene.name, key: scene.id.uuidString, palette: palette) {
                                     LinearGradient(colors: palette, startPoint: .topLeading, endPoint: .bottomTrailing)
                                     if scene.favorite {
                                         Image(systemName: "star.fill").font(.caption)
@@ -62,9 +65,9 @@ struct ScenesSection: View {
                     }
                     ForEach(GalleryRecipe.all) { recipe in
                         Button {
-                            Task { await hue.run(.on, scene: recipe.scene(for: hue.bulbs)) }
+                            apply(recipe.scene(for: hue.bulbs), key: "preset-\(recipe.id)")
                         } label: {
-                            card(recipe.name, palette: recipe.colors.indices.map { recipe.look(at: $0).color }) {
+                            card(recipe.name, key: "preset-\(recipe.id)", palette: recipe.colors.indices.map { recipe.look(at: $0).color }) {
                                 Image("gallery\(recipe.id)").resizable().scaledToFill()
                             }
                         }.disabled(hue.busy)
@@ -81,8 +84,21 @@ struct ScenesSection: View {
             SceneEditor(draft: scene, bulbs: hue.bulbs, scenes: $scenes)
         }
     }
-    private func card<Artwork: View>(_ name: String, palette: [Color], @ViewBuilder artwork: () -> Artwork) -> some View {
-        Color.ink.frame(width: 152, height: 140)
+    private func apply(_ scene: LightScene, key: String) {
+        guard !hue.busy else { return }
+        feedbackID = key
+        feedback = "Setting…"
+        let count = hue.bulbs.filter { bulb in scene.lamps.contains { $0.id == bulb.id } }.count
+        Task { @MainActor in
+            let ok = await hue.run(.on, scene: scene)
+            feedback = ok ? "Set" : "\(min(count, hue.confirmedCount)) of \(count) set"
+            try? await Task.sleep(for: .seconds(2))
+            if feedbackID == key && feedback != "Setting…" { feedbackID = "" }
+        }
+    }
+
+    private func card<Artwork: View>(_ name: String, key: String, palette: [Color], @ViewBuilder artwork: () -> Artwork) -> some View {
+        Color.ink.frame(width: typeSize.isAccessibilitySize ? 245 : 152, height: typeSize.isAccessibilitySize ? 270 : 140)
             .overlay { artwork() }
             .overlay(LinearGradient(colors: [.clear, .black.opacity(0.08), .black.opacity(0.87)],
                                     startPoint: .top, endPoint: .bottom))
@@ -96,6 +112,12 @@ struct ScenesSection: View {
                     }
                     Text(name).font(.headline).lineLimit(2).minimumScaleFactor(0.8)
                 }.padding(14)
+            }
+            .overlay {
+                if key == feedbackID {
+                    Text(feedback).font(.caption.bold()).padding(8)
+                        .background(.black.opacity(0.8), in: Capsule())
+                }
             }
             .clipShape(RoundedRectangle(cornerRadius: 22))
             .overlay(RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(0.14)))

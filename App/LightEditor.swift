@@ -32,6 +32,14 @@ struct LightEditor: View {
                     } else {
                         ColorWheel(look: $draft)
                         HStack {
+                            Text("Saturation").font(.subheadline)
+                            Slider(value: $draft.saturation, in: 0...1)
+                                .accessibilityLabel("Saturation")
+                                .accessibilityValue(draft.saturation.formatted(.percent.precision(.fractionLength(0))))
+                            Text(draft.saturation.formatted(.percent.precision(.fractionLength(0))))
+                                .font(.caption.monospacedDigit())
+                        }
+                        HStack {
                             ForEach(0..<8, id: \.self) { i in
                                 let h = Double(i) / 8
                                 Button {
@@ -96,6 +104,7 @@ private struct ColorWheel: View {
             })
         }.aspectRatio(1, contentMode: .fit).frame(maxWidth: 242).padding(12)
         .accessibilityLabel("Color wheel")
+        .accessibilityValue("Hue \(Int(look.hue * 360)) degrees, saturation \(Int(look.saturation * 100)) percent")
         .accessibilityAdjustableAction { direction in
             look.hue = (look.hue + (direction == .increment ? 1.04 : 0.96)).truncatingRemainder(dividingBy: 1)
         }

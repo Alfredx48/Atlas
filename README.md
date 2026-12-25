@@ -75,3 +75,13 @@ To group bulbs, use **… → Rename or set room** on each lamp and enter the sa
 ### Home
 
 Use the power symbol to toggle the group. Drag brightness to turn on all lamps at the same level while keeping each color. Tap Color for the wheel and white temperature. Tap a scene to apply it, the pencil to edit a saved scene, or Gallery to edit a preset copy. Favorites come first. Tap a lamp name to adjust it, its power symbol to toggle it, or its menu for more controls. The gear opens Settings for pairing, widget layout, Siri and diagnostics.
+
+### Refresh and compatibility
+
+Tap the circular arrow or pull down on Home to read the lamps after using Hue. This reconnects and reads power plus available settings for lit lamps without writing. The time shown is the last power confirmation. A failed command can leave individual fields at their last confirmed values. Check **Settings → Detected controls** after connecting or refreshing.
+
+Check the Bluetooth logo or product specifications first. Zigbee-only bulbs require other hardware. Matter commissioning alone does not establish support for Hue Bluetooth commands. In Light Switch, use **Settings → Scan for bulbs**, select a nearby lamp and accept the iOS pairing request if shown. Do not reset a paired light just to test this app.
+
+The app checks each connected lamp's readable and writable characteristics for power, dimming, white temperature and XY color. A brightness-only lamp can still dim. A color command skips an unsupported lamp and reports the limitation. Actual behavior varies by hardware and firmware. Only the owner's three color lamps have been exercised on hardware so far. No firmware compatibility table has been verified.
+
+References include [Philips Hue bridge-free setup](https://www.philips-hue.com/en-us/explore-hue/faq/controls/how-to-connect-philips-hue-without-a-bridge), [HueBLE](https://github.com/flip-dots/HueBLE) and [hue_ble_python](https://github.com/walter5138/hue_ble_python).

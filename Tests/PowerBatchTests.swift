@@ -83,6 +83,35 @@ struct PowerBatchTests {
         level.merge(look, changes: .level)
         precondition(level.fields == .level && level.look.brightness == 17)
         let bulb = Bulb(id: a, name: "Lamp", isOn: true, confirmed: Date(), look: look)
+        for targets in [["A","all"],["all","A"]] {
+            var queue = EditQueue()
+            queue.append(id: targets[0], look: look, changes: .tone)
+            queue.append(id: targets[1], look: LightLook(brightness: 32), changes: .level)
+            queue.append(id: targets[1], look: LightLook(brightness: 47), changes: .level)
+            let first = queue.pop()!
+            precondition(first.id == targets[0] && first.edit.fields == .tone)
+            precondition(!queue.supersede(id: first.id, previous: first.edit.look, fields: .tone))
+            let last = queue.pop()!
+            precondition(last.id == targets[1] && last.edit.look.brightness == 47 && last.edit.fields == .level)
+            precondition(queue.isEmpty)
+        }
+        var retryQueue = EditQueue()
+        retryQueue.append(id: "all", look: LightLook(brightness: 51), changes: .level)
+        precondition(retryQueue.supersede(id: "all", previous: look, fields: .tone))
+        let merged = retryQueue.pop()!.edit
+        precondition(merged.look.tone == look.tone && merged.look.brightness == 51 && merged.fields == .both)
+        for mask in 0..<8 {
+            let controls = LampControls(brightness: mask & 1 != 0, temperature: mask & 2 != 0, color: mask & 4 != 0)
+            precondition(controls.supports(look, fields: .level) == (mask & 1 != 0))
+            precondition(controls.supports(look, fields: .tone) == (mask & 2 != 0))
+            precondition(controls.supports(LightLook(), fields: .both) == (mask & 5 == 5))
+        }
+        var partial = Bulb(id: a, name: "Lamp", isOn: true, confirmed: Date(), confirmedBrightness: 30)
+        partial.applyConfirmed(tone: look, level: nil)
+        precondition(partial.isOn && partial.brightness == 30 && partial.look == look)
+        partial.applyConfirmed(tone: nil, level: 60)
+        precondition(partial.brightness == 60 && partial.look == look)
+        print("Target, capability and partial confirmation checks passed")
         var lamp = SceneLamp(bulb)
         precondition(lamp.settings == look && lamp.fields == .both)
         lamp.on = false

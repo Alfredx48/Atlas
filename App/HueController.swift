@@ -1,5 +1,6 @@
 import CoreBluetooth
 import Combine
+import UIKit
 import Foundation
 
 struct Nearby: Identifiable {
@@ -26,8 +27,16 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     private var statusPending = false
     private let statusID = CBUUID(string: "932c32bd-0007-47a2-835a-a8d455b859dd")
     private weak var editOwner: HueController?
-    private var pendingEdit: LiveEdit?
+    private var edits = EditQueue()
+    private var editingID: String?
+    @Published private(set) var pendingLevel: Double?
+    @Published private(set) var unreachable = Set<UUID>()
+    @Published private(set) var confirmedCount = 0
+    private var readPower: Bool?
+    private var readTone: LightLook?
+    private var readLevel: Double?
     private var draining = false
+    private var controls: LampControls?
     private var cachedPower: CBCharacteristic?
     private var idleTimer: DispatchWorkItem?
     private var reuseUntil = DispatchTime.now()
@@ -36,8 +45,8 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     // Keep this task alive across sheet dismissal so the final drag is delivered.
     @MainActor
     func editLive(id: String, look: LightLook, changes: LookFields) {
-        if pendingEdit == nil { pendingEdit = LiveEdit(look: look, fields: changes) }
-        else { pendingEdit?.merge(look, changes: changes) }
+        if id == "all" && changes.contains(.level) { pendingLevel = look.brightness }
+        edits.append(id: id, look: look, changes: changes)
         drain(id: id, prepare: false)
     }
 
@@ -46,19 +55,21 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         guard !draining else { return }
         draining = true
         Task { @MainActor in
-            if prepare && pendingEdit == nil && !busy {
+            if prepare && edits.isEmpty && !busy {
                 _ = await run(.on, id: id, prepareOnly: true)
             }
-            while pendingEdit != nil {
+            while !edits.isEmpty {
                 if busy {
                     try? await Task.sleep(for: .milliseconds(50))
                     continue
                 }
-                guard let edit = pendingEdit else { break }
-                pendingEdit = nil
+                guard let (targetID, edit) = edits.pop() else { break }
+                editingID = targetID
                 let settings = Dictionary(uniqueKeysWithValues: bulbs.map { ($0.id, edit.look) })
-                _ = await run(.on, id: id, looks: settings, changes: edit.fields)
+                _ = await run(.on, id: targetID, looks: settings, changes: edit.fields)
+                editingID = nil
             }
+            pendingLevel = nil
             draining = false
         }
     }
@@ -74,6 +85,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         }
         guard !selected.isEmpty else { report("Add a bulb or choose a saved light."); return false }
         if capture { closeWarmConnections() }
+        confirmedCount = 0
         running = true
         report("Contacting \(selected.count) light(s)…")
         // Independent central connections keep an unreachable bulb from blocking the rest.
@@ -103,7 +115,12 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
                 worker.toneBatch = tones
                 worker.levelBatch = levels
                 let label = bulb.label(in: bulbs)
-                group.addTask { await worker.execute(command, bulb: bulb, label: label) }
+                group.addTask { @MainActor in
+                    let error = await worker.execute(command, bulb: bulb, label: label)
+                    if error == nil { self.unreachable.remove(bulb.id) }
+                    else { self.unreachable.insert(bulb.id) }
+                    return error
+                }
             }
             var errors: [String] = []
             for await error in group {
@@ -112,10 +129,14 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
             }
             return errors
         }
+        confirmedCount = selected.count - failures.count
         running = false
-        if pendingEdit == nil {
+        if edits.isEmpty {
             report(failures.isEmpty ? (selected.count == 1 ? "Light confirmed" : "\(selected.count) lights confirmed") : failures.joined(separator: "\n"))
-            WidgetStatus.update(failed: !failures.isEmpty)
+            if !prepareOnly {
+                WidgetStatus.update(failed: !failures.isEmpty)
+                UIAccessibility.post(notification: .announcement, argument: message)
+            }
         }
         return failures.isEmpty
     }
@@ -207,9 +228,14 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         } catch { report("Couldn’t update saved lights.") }
     }
 
+    func dismissMessage() { if !busy { message = "" } }
+
     func cancel() { finish("Stopped. The last confirmed state is unchanged.") }
 
     private func begin(_ item: Nearby?, power: Bool?) {
+        readPower = nil
+        readTone = nil
+        readLevel = nil
         target = item
         desired = power
         retried = false
@@ -267,6 +293,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         statusPending = false
         capturedLevel = nil
         cachedPower = nil
+        controls = nil
         setting = nil
         device?.delegate = nil
         central?.delegate = nil
@@ -279,6 +306,10 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     }
 
     private func finish(_ text: String, confirmed: Bool = false, superseded: Bool = false) {
+        if !confirmed, let target, let readPower, !warming || capturing {
+            do { try persist(target, on: readPower, tone: readTone, level: readLevel) }
+            catch { Diagnostics.log("Partial confirmation could not be saved") }
+        }
         if let target {
             batch?.finished(target.id)
             toneBatch?.finished(target.id)
@@ -423,6 +454,14 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         guard power.properties.contains(.read), power.properties.contains(.write) else {
             finish("This bulb doesn’t support confirmed power reads and writes."); return
         }
+        func supports(_ id: CBUUID) -> Bool {
+            service.characteristics?.contains {
+                $0.uuid == id && $0.properties.contains([.read, .write])
+            } ?? false
+        }
+        let detected = LampControls(brightness: supports(levelID), temperature: supports(whiteID), color: supports(xyID))
+        controls = detected
+        Diagnostics.log("BLE controls: \(detected.summary)")
         cachedPower = power
         // A protected read lets iOS negotiate encryption and present its pairing sheet.
         enter(.reading, "Reading power. Tap Pair if prompted.", seconds: 30)
@@ -455,10 +494,17 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
             return
         }
         Diagnostics.log("BLE \(p.identifier.uuidString.suffix(4)) \(stage) power \(on) combined=\(combined)")
+        readPower = on
         // Capture exits before any path that can change the bulb.
         if capturing {
-            if on { readSnapshot(p, levelID) }
+            if on && readable(levelID) != nil { readSnapshot(p, levelID) }
+            else if on { savePower(target, on: true) }
             else { savePower(target, on: false) }
+            return
+        }
+        // Avoid powering up a lamp when we already know the requested look cannot be applied.
+        if let request, let controls, !controls.supports(request, fields: fields) {
+            finish("Unsupported setting. Available: " + controls.summary)
             return
         }
         if pendingResult != nil && !warming && desired == nil {
@@ -513,7 +559,14 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
                 fail("Brightness unconfirmed."); return
             }
             capturedLevel = level
-            readSnapshot(p, readable(whiteID) == nil ? xyID : whiteID)
+            readLevel = Double(level) / 2.54
+            if readable(whiteID) == nil && readable(xyID) == nil {
+                request = LightLook(brightness: Double(level) / 2.54)
+                fields = .level
+                savePower(target, on: true)
+            } else {
+                readSnapshot(p, readable(whiteID) == nil ? xyID : whiteID)
+            }
             return
         }
         if value.uuid == whiteID, data == Data([255, 255]) {
@@ -531,24 +584,26 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
 
     private func savePower(_ target: Nearby, on: Bool) {
         do {
-            var current = Bulb.loadAll()
-            let previous = current.first { $0.id == target.id }
-            var confirmed = Bulb(id: target.id, name: target.name, isOn: on, confirmed: Date(),
-                                 look: previous?.look, confirmedBrightness: previous?.brightness,
-                                 toneOnly: previous?.toneOnly, room: previous?.room)
-            if let request {
-                if fields.contains(.tone) { confirmed.look = request }
-                if fields.contains(.level) { confirmed.confirmedBrightness = request.brightness }
-                confirmed.toneOnly = confirmed.confirmedBrightness == nil
-            }
-            if let index = current.firstIndex(where: { $0.id == confirmed.id }) {
-                current[index] = confirmed
-            } else { current.append(confirmed) }
-            try Bulb.save(current)
-            bulbs = current
-            nearby.removeAll { $0.id == confirmed.id }
+            try persist(target, on: on, tone: fields.contains(.tone) ? request : nil,
+                        level: fields.contains(.level) ? request?.brightness : nil)
+            unreachable.remove(target.id)
             finish(on ? "Bulb confirmed on." : "Bulb confirmed off.", confirmed: true)
         } catch { finish("Power was read, but shared storage is unavailable.") }
+    }
+
+    private func persist(_ target: Nearby, on: Bool, tone: LightLook?, level: Double?) throws {
+        var current = Bulb.loadAll()
+        let previous = current.first { $0.id == target.id }
+        var confirmed = Bulb(id: target.id, name: target.name, isOn: on, confirmed: Date(),
+                             look: previous?.look, confirmedBrightness: previous?.brightness,
+                             room: previous?.room, controls: controls ?? previous?.controls)
+        confirmed.applyConfirmed(tone: tone, level: level)
+        if let index = current.firstIndex(where: { $0.id == confirmed.id }) {
+            current[index] = confirmed
+        } else { current.append(confirmed) }
+        try Bulb.save(current)
+        bulbs = current
+        nearby.removeAll { $0.id == confirmed.id }
     }
 
     private func writeSetting(_ p: CBPeripheral, look: LightLook, level: Bool) {
@@ -585,8 +640,8 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         guard request.accepts(data, levelOnly: adjustingLevel) else {
             // A newer drag supersedes this sample. Carry the still-unconfirmed fields
             // forward and keep the connection, without publishing the stale reading.
-            if let owner = editOwner, owner.pendingEdit != nil {
-                owner.pendingEdit?.fields.formUnion(fields)
+            if let owner = editOwner, let id = owner.editingID,
+               owner.edits.supersede(id: id, previous: request, fields: fields) {
                 finish("Newer adjustment queued", superseded: true)
                 return
             }
@@ -601,6 +656,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
             } else { fail("The bulb didn’t confirm the requested setting.") }
             return
         }
+        if adjustingLevel { readLevel = request.brightness } else { readTone = request }
         if adjustingLevel || !fields.contains(.level) { savePower(target, on: true) }
         else { writeSetting(p, look: request, level: true) }
     }
