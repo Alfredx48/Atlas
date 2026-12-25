@@ -11,3 +11,5 @@ vendor/
 *.cer
 .DS_Store
 fastlane/report.xml
+Windows/bin/
+Windows/obj/

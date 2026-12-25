@@ -1,0 +1,310 @@
+[
+  {
+    "id": 0,
+    "name": "Ember Dunes",
+    "percent": 45,
+    "colors": ["#FEB26A", "#FFA857", "#FE9C41", "#FF8731", "#FD6F28"],
+    "kelvin": null
+  },
+  {
+    "id": 1,
+    "name": "Rose Drift",
+    "percent": 50,
+    "colors": ["#FF9951", "#FF7C4A", "#FF645A", "#FF6B80", "#FE819E"],
+    "kelvin": null
+  },
+  {
+    "id": 2,
+    "name": "Violet Windows",
+    "percent": 56,
+    "colors": ["#FF8B44", "#FF6954", "#FF8280", "#FFA0CF", "#AA87FF"],
+    "kelvin": null
+  },
+  {
+    "id": 3,
+    "name": "Coral Crossing",
+    "percent": 38,
+    "colors": ["#72FEE8", "#CBFEFF", "#FEADC0", "#FE8A83", "#FF6546"],
+    "kelvin": null
+  },
+  {
+    "id": 4,
+    "name": "Vermilion Peak",
+    "percent": 39,
+    "colors": ["#FF263C", "#FD5C51", "#FF6541", "#FF7F28", "#FFC651"],
+    "kelvin": null
+  },
+  {
+    "id": 5,
+    "name": "Stillwater Blue",
+    "percent": 30,
+    "colors": ["#FF7D6A", "#FF9887", "#FEACA7", "#C3D6FE", "#78B0FF"],
+    "kelvin": null
+  },
+  {
+    "id": 6,
+    "name": "Page Light",
+    "percent": 100,
+    "colors": ["#FEE3A0"],
+    "kelvin": 2700
+  },
+  {
+    "id": 7,
+    "name": "Lantern Walk",
+    "percent": 69,
+    "colors": ["#FFD581", "#FEC96C", "#FFBD56", "#FEAC3B", "#FF9725"],
+    "kelvin": null
+  },
+  {
+    "id": 8,
+    "name": "Orchard Sky",
+    "percent": 80,
+    "colors": ["#B6E7FE", "#D5F4FF", "#FFECA1", "#FFD678", "#FEAE33"],
+    "kelvin": null
+  },
+  {
+    "id": 9,
+    "name": "First Thaw",
+    "percent": 80,
+    "colors": ["#F5FF90", "#FEF394", "#FFD29A", "#FFC190", "#FDAF7D"],
+    "kelvin": null
+  },
+  {
+    "id": 10,
+    "name": "Honey Arcade",
+    "percent": 87,
+    "colors": ["#FDDF8A", "#FFD772", "#FFCB64", "#FFC152", "#FFB742"],
+    "kelvin": null
+  },
+  {
+    "id": 11,
+    "name": "Copper Grove",
+    "percent": 80,
+    "colors": ["#FDB86E", "#FFC36F", "#FFCD83", "#FFDA6F", "#FFDA57"],
+    "kelvin": null
+  },
+  {
+    "id": 12,
+    "name": "Iris Meadow",
+    "percent": 80,
+    "colors": ["#D3FE5E", "#FFE785", "#FECE9E", "#EDC6FF", "#9C6AFE"],
+    "kelvin": null
+  },
+  {
+    "id": 13,
+    "name": "Sugar Prism",
+    "percent": 80,
+    "colors": ["#F6FE8E", "#FFCC87", "#FFD5B9", "#FFA0DD", "#FF7CD4"],
+    "kelvin": null
+  },
+  {
+    "id": 14,
+    "name": "Lilac Harbor",
+    "percent": 65,
+    "colors": ["#FFCEAD", "#FEB1A1", "#FEC4C4", "#C7DAFF", "#A9BDFE"],
+    "kelvin": null
+  },
+  {
+    "id": 15,
+    "name": "Golden Ascent",
+    "percent": 80,
+    "colors": ["#FEB34E", "#FFBC5C", "#FEC189", "#CCD8FF", "#82D1FE"],
+    "kelvin": null
+  },
+  {
+    "id": 16,
+    "name": "Glow Reef",
+    "percent": 54,
+    "colors": ["#90FE47", "#00FD7A", "#00FDC5", "#5FFDDB", "#00B3FE"],
+    "kelvin": null
+  },
+  {
+    "id": 17,
+    "name": "Night Arcade",
+    "percent": 78,
+    "colors": ["#586BFF", "#C50FFF", "#FF40B2", "#FF9900", "#FFCD49"],
+    "kelvin": null
+  },
+  {
+    "id": 18,
+    "name": "Neon Rain",
+    "percent": 50,
+    "colors": ["#C000FF", "#FF37B5", "#FE86C8", "#D388FF", "#00E5FF"],
+    "kelvin": null
+  },
+  {
+    "id": 19,
+    "name": "Glass Dahlia",
+    "percent": 63,
+    "colors": ["#00FED3", "#91FEFC", "#FF47BB", "#FF3F74", "#FF002E"],
+    "kelvin": null
+  },
+  {
+    "id": 20,
+    "name": "Spectrum Tide",
+    "percent": 88,
+    "colors": ["#2287FF", "#01C7FE", "#38FDE7", "#EDFE3C", "#FFB300"],
+    "kelvin": null
+  },
+  {
+    "id": 21,
+    "name": "Signal Spiral",
+    "percent": 76,
+    "colors": ["#00EEFF", "#92DBFF", "#FF4A50", "#FF6356", "#FEC936"],
+    "kelvin": null
+  },
+  {
+    "id": 24,
+    "name": "Daybreak",
+    "percent": 100,
+    "colors": ["#FFDF94", "#FFF3E6", "#FFEDCF"],
+    "kelvin": null
+  },
+  {
+    "id": 22,
+    "name": "Tangerine",
+    "percent": 85,
+    "colors": ["#FF851D"],
+    "kelvin": null
+  },
+  {
+    "id": 23,
+    "name": "Apricot Lane",
+    "percent": 75,
+    "colors": ["#FFCC80", "#FFECBB", "#FFDA99"],
+    "kelvin": null
+  },
+  {
+    "id": 25,
+    "name": "Porcelain",
+    "percent": 100,
+    "colors": ["#FFFFFF"],
+    "kelvin": 4000
+  },
+  {
+    "id": 26,
+    "name": "Citrus Pop",
+    "percent": 75,
+    "colors": ["#FFEB62", "#39E3BF", "#329EFF"],
+    "kelvin": null
+  },
+  {
+    "id": 27,
+    "name": "Pumpkin Sparks",
+    "percent": 65,
+    "colors": ["#FF6700", "#F53417", "#FFAC32"],
+    "kelvin": null
+  },
+  {
+    "id": 28,
+    "name": "Laser Bloom",
+    "percent": 70,
+    "colors": ["#7300FF", "#FF40B3", "#7540FF"],
+    "kelvin": null
+  },
+  {
+    "id": 29,
+    "name": "Polar Beam",
+    "percent": 100,
+    "colors": ["#CCEAFF"],
+    "kelvin": 6500
+  },
+  {
+    "id": 30,
+    "name": "Drafting Desk",
+    "percent": 100,
+    "colors": ["#EDF6FF"],
+    "kelvin": 4300
+  },
+  {
+    "id": 31,
+    "name": "Candle Hour",
+    "percent": 55,
+    "colors": ["#FFB657"],
+    "kelvin": 2200
+  },
+  {
+    "id": 32,
+    "name": "Quiet Ember",
+    "percent": 30,
+    "colors": ["#FF8B30"],
+    "kelvin": 2000
+  },
+  {
+    "id": 33,
+    "name": "Bedside Glow",
+    "percent": 1,
+    "colors": ["#FF6723"],
+    "kelvin": null
+  },
+  {
+    "id": 34,
+    "name": "Soft Linen",
+    "percent": 90,
+    "colors": ["#FFF4DE"],
+    "kelvin": 3500
+  },
+  {
+    "id": 35,
+    "name": "Floodlights",
+    "percent": 80,
+    "colors": ["#CDFF65", "#38DF90", "#73C6FF"],
+    "kelvin": null
+  },
+  {
+    "id": 36,
+    "name": "Indigo Velvet",
+    "percent": 20,
+    "colors": ["#1831AC", "#8844FF", "#FF533E"],
+    "kelvin": null
+  },
+  {
+    "id": 37,
+    "name": "Drowsy Plum",
+    "percent": 20,
+    "colors": ["#FF5900", "#FF8B23", "#A82F56"],
+    "kelvin": null
+  },
+  {
+    "id": 38,
+    "name": "Pearl Petals",
+    "percent": 75,
+    "colors": ["#FFE4DC", "#F6FFF0", "#FFF2DA"],
+    "kelvin": null
+  },
+  {
+    "id": 39,
+    "name": "Aegean Glass",
+    "percent": 85,
+    "colors": ["#307AFF", "#FFF5E2", "#7EE0FF"],
+    "kelvin": null
+  },
+  {
+    "id": 40,
+    "name": "Saffron Silk",
+    "percent": 70,
+    "colors": ["#FF791F", "#FFBB2F", "#FF5233"],
+    "kelvin": null
+  },
+  {
+    "id": 41,
+    "name": "Wild Nectar",
+    "percent": 70,
+    "colors": ["#C7EC76", "#FFD879", "#FFAB50"],
+    "kelvin": null
+  },
+  {
+    "id": 42,
+    "name": "Fireside Wool",
+    "percent": 60,
+    "colors": ["#FF9842", "#FFBE64", "#FF8050"],
+    "kelvin": null
+  },
+  {
+    "id": 43,
+    "name": "Cedar Song",
+    "percent": 55,
+    "colors": ["#418E78", "#BC73ED", "#FFAC70"],
+    "kelvin": null
+  }
+]

@@ -1,0 +1,28 @@
+name: Glowharp Windows
+on:
+  push:
+    branches: [windows-desktop, main]
+    paths: ['Windows/**', 'Shared/Gallery.xcassets/**', '.github/workflows/windows.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet publish Windows/Glowharp.csproj -c Release -r win-x64 --self-contained true -o dist
+      - name: Check scenes, controls and desktop startup
+        run: |
+          $p = Start-Process ./dist/Glowharp.exe -ArgumentList '--self-test' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { Get-Content smoke-error.txt; throw "Smoke test failed: $($p.ExitCode)" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Glowharp-Windows-x64
+          path: dist/
