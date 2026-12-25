@@ -20,7 +20,7 @@ jobs:
           xcodebuild -project LightSwitch.xcodeproj -scheme LightSwitch -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO -derivedDataPath "$RUNNER_TEMP/Derived" build
       - name: Test grouped command timing
         run: |
-          xcrun swiftc App/PowerBatch.swift App/GalleryRecipe.swift Shared/LightLook.swift Shared/HueStatus.swift Shared/LightScene.swift Shared/Bulb.swift Shared/Diagnostics.swift Shared/ProAccess.swift Tests/PowerBatchTests.swift -o "$RUNNER_TEMP/power-tests"
+          xcrun swiftc App/PowerBatch.swift App/GalleryRecipe.swift Shared/LightLook.swift Shared/HueStatus.swift Shared/LightScene.swift Shared/Bulb.swift Shared/Diagnostics.swift Shared/ProAccess.swift Shared/WidgetPreset.swift Tests/PowerBatchTests.swift -o "$RUNNER_TEMP/power-tests"
           cp Shared/ExtraScenes.json "$RUNNER_TEMP/"
           "$RUNNER_TEMP/power-tests"
       - name: Verify embedded widget and app metadata

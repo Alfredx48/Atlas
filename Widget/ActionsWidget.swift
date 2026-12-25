@@ -2,12 +2,30 @@ import AppIntents
 import SwiftUI
 import WidgetKit
 
+extension WidgetPreset: AppEnum {
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Widget preset"
+    static var caseDisplayRepresentations: [WidgetPreset: DisplayRepresentation] = [
+        .custom: "Custom",
+        .everyday: "Everyday",
+        .morning: "Morning Light",
+        .focus: "Focus",
+        .garden: "Secret Garden",
+        .coast: "Ocean Air",
+        .sunset: "Golden Hour",
+        .dinner: "Dinner Party",
+        .cinema: "Movie Night",
+        .arcade: "Neon Arcade",
+        .sleep: "Wind Down",
+    ]
+}
+
 struct ChooseLight: WidgetConfigurationIntent {
     static var title: LocalizedStringResource = "Control your lights"
-    static var description = IntentDescription("Choose actions here or leave Actions empty to use the layout in Glowharp.")
+    static var description = IntentDescription("Presets start with On/Off and replace Actions until you choose Custom. Medium and large presets require Pro.")
     // Keep the original small widget target when upgrading.
     @Parameter(title: "Light") var light: LightTarget?
     @Parameter(title: "Where") var location: ActionScope?
+    @Parameter(title: "Preset") var preset: WidgetPreset?
     @Parameter(title: "Actions", size: [
         .systemSmall: .init(min: 0, max: 4),
         .systemMedium: .init(min: 0, max: 8),
@@ -17,6 +35,7 @@ struct ChooseLight: WidgetConfigurationIntent {
     static var parameterSummary: some ParameterSummary {
         Summary {
             \.$location
+            \.$preset
             \.$actions
         }
     }
@@ -93,10 +112,11 @@ private struct ActionsProvider: AppIntentTimelineProvider {
                                         isPro: false, isPreview: false)
         }
         var chosen = Array((configuration.actions ?? []).prefix(size.rawValue))
-        if chosen.isEmpty {
-            if context.isPreview { return placeholder(in: context) }
+        let presetIDs = configuration.preset?.actions(capacity: size.rawValue)
+        if presetIDs != nil || chosen.isEmpty {
+            if presetIDs == nil && context.isPreview { return placeholder(in: context) }
             let options = TileChoice.list(Bulb.loadAll(), (try? LightScene.read()) ?? [])
-            chosen = size.read().map { id in
+            chosen = (presetIDs ?? size.read()).map { id in
                 options.first { $0.id == id } ?? TileChoice(id: id, name: "Unavailable", detail: "Edit layout", symbol: "questionmark")
             }
         }
