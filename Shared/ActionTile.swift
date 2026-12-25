@@ -129,7 +129,7 @@ struct RunTileIntent: AppIntent {
             guard ProStore.shared.isPro else {
                 Diagnostics.log("Actions widget requires Pro for size \(layout.rawValue)")
                 WidgetCenter.shared.reloadTimelines(ofKind: "LightSwitch")
-                throw SwitchFailure(errorDescription: "Unlock Glowharp Pro to use Medium and Large widgets.")
+                throw SwitchFailure(errorDescription: "This custom layout requires Pro. Use the free On and Off buttons instead.")
             }
         }
         let hue = HueController.shared

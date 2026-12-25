@@ -4,7 +4,7 @@ SwiftUI remote for Bluetooth Hue bulbs on iPhone, without a bridge. Requires iOS
 
 ## Glowharp Pro
 
-Free includes control of all paired lamps, all built-in scenes, Siri, three custom scene slots the small widget and basic On and Off controls on larger widgets. Pro adds unlimited scene saves and full medium and large widget layouts. Existing scenes remain editable even above the limit.
+Free includes control of all paired lamps, all built-in scenes, Siri, three custom scene slots, the small widget and basic On and Off controls on larger widgets. Pro adds unlimited scene saves and full medium and large widget layouts. Existing scenes remain editable even above the limit.
 
 Internal TestFlight previews Pro by default. Under **Settings → Glowharp Pro**, enable **Test StoreKit** to use sandbox entitlements. Test adding a fourth scene, restoring a purchase, and switching widget sizes. Disable the switch to return to preview. The normal build has no override. Do not set PRO_FLAGS for public distribution.
 

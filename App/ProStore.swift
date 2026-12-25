@@ -160,7 +160,7 @@ struct ProSheet: View {
 
                     VStack(alignment: .leading, spacing: 20) {
                         benefit("sparkles", "Unlimited saved scenes", "Save as many custom lighting combinations as you like.")
-                        benefit("square.grid.2x2.fill", "Medium and large widgets", "8 or 16 actions on your Home Screen.")
+                        benefit("square.grid.2x2.fill", "Custom medium and large widgets", "Choose up to 8 actions on medium widgets and 16 on large ones.")
                     }
                     .frame(maxWidth: .infinity, alignment: .leading).padding(20)
                     .background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 24))
@@ -168,7 +168,7 @@ struct ProSheet: View {
 
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Always free").font(.headline).accessibilityAddTraits(.isHeader)
-                        Text("All your lights and every color, Siri, the small widget and \(ProAccess.freeScenes) saved scenes.")
+                        Text("All lights and colors, Siri, \(ProAccess.freeScenes) saved scenes, the full small widget and basic On and Off buttons on larger widgets.")
                             .font(.subheadline).foregroundStyle(.secondary)
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
 

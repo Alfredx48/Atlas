@@ -92,10 +92,10 @@ struct LayoutEditor: View {
                 .deleteDisabled(locked || ids.count == 1)
                 .opacity(locked ? 0.6 : 1)
             } header: {
-                Text("\(ids.count) of \(size.rawValue) actions")
+                Text(locked ? "Pro layout preview" : "\(ids.count) of \(size.rawValue) actions")
             } footer: {
                 if locked {
-                    Text("Medium and Large widgets require Glowharp Pro. Small widgets remain free.")
+                    Text("On and Off are free on larger widgets. Pro lets you customize this layout.")
                 } else {
                     Text("Changes save automatically. Widgets with their own Actions keep those choices. Clear Actions in Edit Widget or add a fresh widget to use this layout.")
                 }
