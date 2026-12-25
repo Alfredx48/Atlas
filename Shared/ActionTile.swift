@@ -1,5 +1,6 @@
 import AppIntents
 import Foundation
+import SwiftUI
 
 struct ActionScope: AppEntity {
     static var typeDisplayRepresentation: TypeDisplayRepresentation = "Room or light"
@@ -35,8 +36,11 @@ struct TileChoice: AppEntity {
     let name: String
     let detail: String
     let symbol: String
+    var thumbnail: Data? = nil
     var displayRepresentation: DisplayRepresentation {
-        .init(title: "\(name)", subtitle: "\(detail)", image: .init(systemName: symbol))
+        let image = thumbnail.map { DisplayRepresentation.Image(data: $0, isTemplate: false) }
+            ?? .init(systemName: symbol)
+        return .init(title: "\(name)", subtitle: "\(detail)", image: image)
     }
     static let recipes = GalleryRecipe.all + GalleryRecipe.actionExtras
     static func list(_ bulbs: [Bulb], _ scenes: [LightScene]) -> [Self] {
@@ -64,17 +68,33 @@ struct TileChoice: AppEntity {
 }
 
 struct TileQuery: EntityStringQuery {
+    private func load(_ select: ([TileChoice]) -> [TileChoice]) async -> [TileChoice] {
+        let scenes = (try? LightScene.read()) ?? []
+        let choices = select(TileChoice.list(Bulb.loadAll(), scenes))
+        return await MainActor.run {
+            choices.map { choice in
+                var result = choice
+                result.thumbnail = ActionBadge.thumbnail(for: choice, scenes: scenes)
+                return result
+            }
+        }
+    }
     func suggestedEntities() async throws -> [TileChoice] {
-        TileChoice.list(Bulb.loadAll(), (try? LightScene.read()) ?? [])
+        await load { $0 }
     }
+
     func entities(for identifiers: [String]) async throws -> [TileChoice] {
-        let choices = try await suggestedEntities()
-        return identifiers.map { id in choices.first { $0.id == id } ??
-            TileChoice(id: id, name: "Unavailable", detail: "Edit widget", symbol: "questionmark") }
+        await load { choices in
+            identifiers.map { id in choices.first { $0.id == id } ??
+                TileChoice(id: id, name: "Unavailable", detail: "Edit widget", symbol: "questionmark") }
+        }
     }
+
     func entities(matching string: String) async throws -> [TileChoice] {
-        try await suggestedEntities().filter {
-            $0.name.localizedCaseInsensitiveContains(string) || $0.detail.localizedCaseInsensitiveContains(string)
+        await load { choices in
+            choices.filter {
+                $0.name.localizedCaseInsensitiveContains(string) || $0.detail.localizedCaseInsensitiveContains(string)
+            }
         }
     }
 }
@@ -131,3 +151,54 @@ struct RunTileIntent: AppIntent {
 @available(*, deprecated)
 extension RunTileIntent: ForegroundContinuableIntent {}
 #endif
+
+struct ActionBadge: View {
+    let choice: TileChoice
+    let scenes: [LightScene]
+    var body: some View {
+        ZStack {
+            if let recipe = choice.recipe, recipe.id == 23 || GalleryRecipe.all.contains(where: { $0.id == recipe.id }) {
+                Image("gallery\(recipe.id)").resizable().scaledToFill()
+            } else if let recipe = choice.recipe {
+                if recipe.id == 25 {
+                    Color.white
+                } else if recipe.id == 29 || recipe.id == 30 {
+                    Color(red: 0.5, green: 0.83, blue: 0.9)
+                    Image(systemName: recipe.id == 29 ? "bolt.circle.fill" : "scope")
+                        .font(.system(size: 19)).foregroundStyle(.white)
+                } else {
+                    LinearGradient(colors: recipe.colors.indices.map { recipe.look(at: $0).color },
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                }
+            } else if let saved = choice.saved(in: scenes) {
+                LinearGradient(colors: saved.lamps.map { $0.on ? ($0.tone?.color ?? .amber) : .gray },
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+            } else if let preset = choice.color {
+                preset.look.color
+            } else {
+                Color.black
+                Image(systemName: choice.symbol).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+            }
+        }
+        .frame(width: 32, height: 32)
+        .clipShape(Circle())
+    }
+}
+
+extension ActionBadge {
+    // Keep the picker payload small. Only saved scenes can change between queries.
+    @MainActor private static var icons: [String: Data] = [:]
+
+    @MainActor
+    static func thumbnail(for choice: TileChoice, scenes: [LightScene]) -> Data? {
+        let key = choice.power?.rawValue ?? choice.id
+        if let cached = icons[key] { return cached }
+        let badge = ActionBadge(choice: choice, scenes: scenes)
+            .environment(\.colorScheme, .dark)
+        let renderer = ImageRenderer(content: badge)
+        renderer.scale = 2
+        guard let png = renderer.uiImage?.pngData() else { return nil }
+        if !key.hasPrefix("scene:") { icons[key] = png }
+        return png
+    }
+}

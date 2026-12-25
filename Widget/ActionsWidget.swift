@@ -61,38 +61,6 @@ private struct ActionsProvider: AppIntentTimelineProvider {
     }
 }
 
-private struct ActionBadge: View {
-    let choice: TileChoice
-    let scenes: [LightScene]
-    var body: some View {
-        ZStack {
-            if let recipe = choice.recipe, recipe.id == 23 || GalleryRecipe.all.contains(where: { $0.id == recipe.id }) {
-                Image("gallery\(recipe.id)").resizable().scaledToFill()
-            } else if let recipe = choice.recipe {
-                if recipe.id == 25 {
-                    Color.white
-                } else if recipe.id == 29 || recipe.id == 30 {
-                    Color(red: 0.5, green: 0.83, blue: 0.9)
-                    Image(systemName: recipe.id == 29 ? "bolt.circle.fill" : "scope")
-                        .font(.system(size: 19)).foregroundStyle(.white)
-                } else {
-                    LinearGradient(colors: recipe.colors.indices.map { recipe.look(at: $0).color },
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-                }
-            } else if let saved = choice.saved(in: scenes) {
-                LinearGradient(colors: saved.lamps.map { $0.on ? ($0.tone?.color ?? .amber) : .gray },
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-            } else if let preset = choice.color {
-                preset.look.color
-            } else {
-                Color.black
-                Image(systemName: choice.symbol).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
-            }
-        }
-        .clipShape(Circle()).shadow(color: .black.opacity(0.5), radius: 3, y: 2)
-    }
-}
-
 private struct ActionCell: View {
     let entry: ActionsEntry
     let choice: TileChoice
@@ -101,7 +69,8 @@ private struct ActionCell: View {
         let label = choice.target == "all" ? entry.location.name : choice.detail
         Button(intent: RunTileIntent(choice, entry.location)) {
             HStack(spacing: 8) {
-                ActionBadge(choice: choice, scenes: entry.scenes).frame(width: 32, height: 32)
+                ActionBadge(choice: choice, scenes: entry.scenes)
+                    .shadow(color: .black.opacity(0.5), radius: 3, y: 2)
                 if !compact {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(choice.name).font(.system(size: 14, weight: .semibold))
