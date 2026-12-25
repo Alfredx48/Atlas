@@ -60,7 +60,7 @@ struct Home: View {
                         VStack(spacing: 18) {
                             LampMark(color: .amber, lit: true, size: 86)
                             Text("Add your first light").font(.title2.bold())
-                            Text("Turn on the wall switch, close Hue and stay near your bulb.")
+                            Text("Add a nearby Hue Bluetooth bulb or set up a network light.")
                                 .multilineTextAlignment(.center).foregroundStyle(.secondary)
                             NavigationLink { settings } label: {
                                 Label("Set up lights", systemImage: "plus")
@@ -138,12 +138,19 @@ struct Home: View {
     private var settings: some View {
         List {
             discovery
+            Section("Experimental") {
+                NavigationLink { NetworkSetup(hue: hue) } label: {
+                    Label("Add network light", systemImage: "wifi")
+                }
+                Text("WiZ, LIFX and Govee LAN • Hue Bridge and Matter via Home Assistant")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             if !hue.bulbs.isEmpty {
                 Section("Detected controls") {
                     ForEach(hue.bulbs) { bulb in
                         VStack(alignment: .leading, spacing: 5) {
                             Text(bulb.label(in: hue.bulbs)).font(.headline)
-                            Text(bulb.controls?.summary ?? "Refresh lights to check")
+                            Text(bulb.controls?.summary ?? bulb.network?.kind.rawValue ?? "Refresh lights to check")
                                 .font(.subheadline).foregroundStyle(.secondary)
                         }
                     }
@@ -336,7 +343,7 @@ struct Home: View {
                 Button("Turn on") { Task { await hue.run(.on, id: id) } }
                 Button("Turn off") { Task { await hue.run(.off, id: id) } }
                 Button("Rename or set room") { name = bulb.name; room = bulb.room ?? ""; editing = bulb }
-                Button("Check power") { hue.control(bulb, nil) }
+                Button("Check power") { Task { await hue.run(.on, id: id, capture: true) } }
                 Button("Remove", role: .destructive) { removing = bulb }
             } label: {
                 Image(systemName: "ellipsis").frame(width: 44, height: 44).foregroundStyle(.secondary)

@@ -98,3 +98,11 @@ References include [Philips Hue bridge-free setup](https://www.philips-hue.com/e
 ### Scene art
 
 The 24 covers are rendered from original vector geometry in [scripts/illustrate.cjs](scripts/illustrate.cjs). To reproduce, install sharp 0.34.5 in a temporary directory and run the script with NODE_PATH pointing at that directory’s node_modules. No Node dependency ships with the app. The original scene IDs, numeric palettes and levels from the prototype are preserved, including colors approximated from Hue screenshots. Older Git revisions contain the retired images. Keep the source history private.
+
+## Experimental network lights
+
+In Settings → Add network light, enter a name and a private IPv4 address for a WiZ, LIFX or LAN-enabled Govee bulb. Enable local communication in WiZ or LAN Control in Govee Home, allow Local Network access, and reserve the bulb's address on your router. Use only a trusted LAN. Direct UDP control is unauthenticated. No network scan is performed.
+
+For Hue Bridge or Matter, set up the light in Home Assistant first. Choose Home Assistant and supply the trusted HTTPS origin (no path), a single light entity such as `light.desk`, and a long-lived token from a dedicated non-admin account. The token carries that account's permissions. Glowharp stores it in the iPhone Keychain. Removing the light deletes its local token. Revoke the token in Home Assistant when finished. Avoid adding the same physical lamp twice, including via groups.
+
+Setup reads status before saving. Network lights use the regular controls, scenes and widgets. Models vary in supported settings, minimum brightness, color conversion and response time. A timeout or mismatch can occur after a command has taken effect. Refresh before retrying. Physical compatibility and timing have not been verified.

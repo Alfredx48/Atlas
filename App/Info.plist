@@ -2,6 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>INAlternativeAppNames</key><array><dict><key>INAlternativeAppName</key><string>Light Switch</string></dict></array>
+<key>NSLocalNetworkUsageDescription</key><string>Glowharp contacts network lights or a Home Assistant server you add to read and change lighting.</string>
 <key>NSBluetoothAlwaysUsageDescription</key><string>Glowharp uses Bluetooth to find, pair with, and control nearby Hue bulbs.</string>
 <key>UIBackgroundModes</key><array><string>bluetooth-central</string></array>
 <key>ITSAppUsesNonExemptEncryption</key><false/>
