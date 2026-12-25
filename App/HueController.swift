@@ -15,6 +15,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     private var pendingResult: CheckedContinuation<Bool, Never>?
     private var operationTimeout: DispatchWorkItem?
 
+    private var networkJobs: [UUID: Task<NetworkReading, Error>] = [:]
     private var workers: [UUID: HueController] = [:]
     private var batch: PowerBatch?
     private var toneBatch: PowerBatch?
@@ -93,7 +94,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         let groupWrite = PowerBatch(ids: selected.map(\.id)) { count, ms in
             Diagnostics.log("BLE dispatched \(count) writes in \(String(format: "%.2f", ms)) ms")
         }
-        let ids = selected.map(\.id)
+        let ids = selected.filter { $0.network == nil }.map(\.id)
         func barrier(_ name: String) -> PowerBatch {
             PowerBatch(ids: ids) { count, ms in
                 Diagnostics.log("BLE dispatched \(count) \(name) writes in \(String(format: "%.2f", ms)) ms")
@@ -103,13 +104,18 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         let levels = looks.isEmpty && scene == nil ? nil : barrier("brightness")
         let failures = await withTaskGroup(of: String?.self) { group in
             for bulb in selected {
-                let worker = workers[bulb.id] ?? HueController()
-                workers[bulb.id] = worker
                 let lamp = plan[bulb.id]
                 let command: PowerAction = lamp.map { $0.on ? .on : .off } ?? action
                 let label = bulb.label(in: bulbs)
                 group.addTask { @MainActor in
                     guard !self.stopping else { return "Stopped" }
+                    if let link = bulb.network {
+                        return await self.runNetwork(link, bulb: bulb, command: command,
+                                                     look: lamp?.settings ?? looks[bulb.id],
+                                                     fields: lamp?.fields ?? changes, capture: capture, gate: groupWrite)
+                    }
+                    let worker = self.workers[bulb.id] ?? HueController()
+                    self.workers[bulb.id] = worker
                     // Install the job atomically with adoption of a speculative connection.
                     worker.foreground = self.foreground
                     worker.batch = groupWrite
@@ -215,7 +221,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
 
     func prepareConnections(id: String = "all") {
         guard foreground, !busy, CBManager.authorization == .allowedAlways else { return }
-        for bulb in bulbs where id == "all" || id == bulb.id.uuidString {
+        for bulb in bulbs where bulb.network == nil && (id == "all" || id == bulb.id.uuidString) {
             let worker = workers[bulb.id] ?? HueController()
             workers[bulb.id] = worker
             guard !worker.busy, worker.device == nil else { continue }
@@ -267,6 +273,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
             try Bulb.save(updated)
             bulbs = updated
             WidgetStatus.update(failed: false)
+            if name == nil, let link = bulb.network, link.kind == .home { LightToken.remove(link) }
             report(name == nil ? "Removed from Glowharp." : "Lamp saved.")
         } catch { report("Couldn’t update saved lights.") }
     }
@@ -281,6 +288,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
             return
         }
         stopping = true
+        for job in networkJobs.values { job.cancel() }
         // Disarm every barrier before finishing any worker, since removing one
         // participant can otherwise release the remaining writes.
         for worker in workers.values {
@@ -784,5 +792,73 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         if let error { problem(error, fallback: "Couldn’t change power."); return }
         enter(.verifying, "Confirming power with the bulb…")
         p.readValue(for: power)
+    }
+}
+
+extension HueController {
+    @MainActor
+    func addNetwork(_ link: NetworkLight, name: String, token: String) async throws {
+        guard !busy, link.valid, !bulbs.contains(where: { $0.network == link }) else { throw LinkError.address }
+        let reading = try await NetworkClient(light: link, token: token).read()
+        try Task.checkCancellation()
+        var updated = Bulb.loadAll()
+        guard !busy, !updated.contains(where: { $0.network == link }) else { throw LinkError.address }
+        var bulb = Bulb(id: UUID(), name: name, isOn: reading.on, confirmed: Date(), network: link)
+        bulb.apply(reading)
+        updated.append(bulb)
+        if link.kind == .home { try LightToken.save(token, for: link) }
+        do { try Bulb.save(updated) }
+        catch {
+            if link.kind == .home { LightToken.remove(link) }
+            throw error
+        }
+        bulbs = updated
+        WidgetStatus.update(failed: false)
+    }
+
+    @MainActor
+    private func runNetwork(_ link: NetworkLight, bulb: Bulb, command: PowerAction,
+                            look: LightLook?, fields: LookFields, capture: Bool, gate: PowerBatch) async -> String? {
+        let job = Task { @MainActor () throws -> NetworkReading in
+            let client = NetworkClient(light: link)
+            let state = try await client.read()
+            try Task.checkCancellation()
+            if capture { return state }
+            var destination: Bool?
+            if command == .toggle {
+                gate.readyToToggle(bulb.id, isOn: state.on) { destination = $0 }
+            } else {
+                gate.ready(bulb.id) { destination = command == .on }
+            }
+            while destination == nil { try await Task.sleep(for: .milliseconds(10)) }
+            try Task.checkCancellation()
+            return try await client.apply(destination == true, look: look, fields: fields, previous: state)
+        }
+        networkJobs[bulb.id] = job
+        defer { networkJobs[bulb.id] = nil; gate.finished(bulb.id) }
+        do {
+            let result = try await job.value
+            guard !stopping else { return "Stopped" }
+            var updated = Bulb.loadAll()
+            guard let index = updated.firstIndex(where: { $0.id == bulb.id }) else { throw LinkError.address }
+            updated[index].apply(result)
+            try Bulb.save(updated)
+            unreachable.remove(bulb.id)
+            return nil
+        } catch {
+            if !stopping { unreachable.insert(bulb.id) }
+            return bulb.name + " — " + ((error as? LinkError)?.rawValue ?? "Check network access.")
+        }
+    }
+}
+
+private extension Bulb {
+    mutating func apply(_ reading: NetworkReading) {
+        confirmed = Date()
+        isOn = reading.on
+        controls = reading.controls
+        look = reading.tone
+        confirmedBrightness = reading.level
+        toneOnly = reading.level == nil
     }
 }

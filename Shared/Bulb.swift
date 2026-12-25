@@ -3,13 +3,14 @@ import Foundation
 struct Bulb: Codable, Identifiable {
     let id: UUID
     var name: String
-    let isOn: Bool
-    let confirmed: Date
+    var isOn: Bool
+    var confirmed: Date
     var look: LightLook?
     var confirmedBrightness: Double?
     var toneOnly: Bool?
     var room: String?
     var controls: LampControls?
+    var network: NetworkLight?
 
     var brightness: Double? { confirmedBrightness ?? (toneOnly == true ? nil : look?.brightness) }
     var editorLook: LightLook {
@@ -74,5 +75,26 @@ extension Bulb {
         if let tone { look = tone }
         if let level { confirmedBrightness = level }
         toneOnly = confirmedBrightness == nil
+    }
+}
+
+struct NetworkLight: Codable, Equatable {
+    enum Kind: String, Codable, CaseIterable { case wiz = "WiZ", lifx = "LIFX", govee = "Govee", home = "Home Assistant" }
+    let kind: Kind
+    let host: String
+    let entity: String
+
+    var valid: Bool {
+        if kind == .home {
+            guard let url = URLComponents(string: host), url.scheme == "https",
+                  url.host?.isEmpty == false, url.user == nil, url.password == nil,
+                  url.query == nil, url.fragment == nil, ["","/"].contains(url.path) else { return false }
+            return entity.range(of: #"^light\.[a-z0-9_]+$"#, options: .regularExpression) != nil
+        }
+        let parts = host.split(separator: ".").compactMap { UInt8($0) }
+        guard parts.count == 4, parts.map({ String($0) }).joined(separator: ".") == host,
+              (1...254).contains(parts[3]) else { return false }
+        return parts[0] == 10 || (parts[0] == 192 && parts[1] == 168) ||
+            (parts[0] == 172 && (16...31).contains(parts[1]))
     }
 }
