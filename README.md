@@ -47,7 +47,7 @@ Bluetooth protocol references include [HueBLE](https://github.com/flip-dots/HueB
 
 ## Group timing
 
-Group commands prepare connections in parallel and send writes together when ready. The first ready bulb waits up to 1.5 seconds for stragglers. Late bulbs switch separately. Successful connections can be reused for 20 seconds. The debug log measures how long the app takes to send the writes, not when the lamps physically change.
+Group commands prepare connections in parallel and send writes together when ready. The first ready bulb waits up to 1.5 seconds for stragglers. Late bulbs switch separately. Opening the app prepares saved bulbs in parallel without changing their state. Foreground connections expire after 60 idle seconds. Backgrounding releases idle connections. A cold widget launch still needs Bluetooth setup. The debug log measures how long the app takes to send the writes, not when the lamps physically change.
 
 ## Color and brightness
 

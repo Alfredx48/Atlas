@@ -21,7 +21,8 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     private var levelBatch: PowerBatch?
     private var fields: LookFields = .both
     private var verificationAttempt = 0
-    private var warming = false
+    private var preparing = false
+    private var foreground = false
     private var capturing = false
     private var capturedLevel: UInt8?
     private var statusPending = false
@@ -37,7 +38,6 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     private var readLevel: Double?
     @Published private(set) var draining = false
     @Published private(set) var stopping = false
-    private var stopGeneration = 0
     var acceptsEdits: Bool { !stopping && (!busy || draining) }
     private var controls: LampControls?
     private var cachedPower: CBCharacteristic?
@@ -51,18 +51,14 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         guard acceptsEdits else { return }
         if id == "all" && changes.contains(.level) { pendingLevel = look.brightness }
         edits.append(id: id, look: look, changes: changes)
-        drain(id: id, prepare: false)
+        drain()
     }
 
     @MainActor
-    func drain(id: String, prepare: Bool) {
+    private func drain() {
         guard !draining else { return }
         draining = true
-        let generation = stopGeneration
         Task { @MainActor in
-            if generation == stopGeneration && prepare && edits.isEmpty && !busy {
-                _ = await run(.on, id: id, prepareOnly: true)
-            }
             while !edits.isEmpty {
                 if busy {
                     try? await Task.sleep(for: .milliseconds(50))
@@ -80,7 +76,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     }
 
     @MainActor
-    func run(_ action: PowerAction, id: String = "all", looks: [UUID: LightLook] = [:], changes: LookFields = .both, prepareOnly: Bool = false, scene: LightScene? = nil, capture: Bool = false, scope: Set<UUID>? = nil) async -> Bool {
+    func run(_ action: PowerAction, id: String = "all", looks: [UUID: LightLook] = [:], changes: LookFields = .both, scene: LightScene? = nil, capture: Bool = false, scope: Set<UUID>? = nil) async -> Bool {
         guard !busy else { Diagnostics.log("Another operation is running"); return false }
         let plan = Dictionary((scene?.lamps ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let selected = bulbs.filter { bulb in
@@ -89,7 +85,6 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
             return id == "all" || bulb.id.uuidString == id
         }
         guard !selected.isEmpty else { report("Add a bulb or choose a saved light."); return false }
-        if capture { closeWarmConnections() }
         confirmedCount = 0
         stopping = false
         running = true
@@ -110,19 +105,20 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
             for bulb in selected {
                 let worker = workers[bulb.id] ?? HueController()
                 workers[bulb.id] = worker
-                worker.batch = groupWrite
                 let lamp = plan[bulb.id]
                 let command: PowerAction = lamp.map { $0.on ? .on : .off } ?? action
-                worker.request = lamp?.settings ?? looks[bulb.id]
-                worker.editOwner = draining ? self : nil
-                worker.warming = prepareOnly || capture
-                worker.capturing = capture
-                worker.fields = lamp?.fields ?? changes
-                worker.toneBatch = tones
-                worker.levelBatch = levels
                 let label = bulb.label(in: bulbs)
                 group.addTask { @MainActor in
                     guard !self.stopping else { return "Stopped" }
+                    // Install the job atomically with adoption of a speculative connection.
+                    worker.foreground = self.foreground
+                    worker.batch = groupWrite
+                    worker.request = lamp?.settings ?? looks[bulb.id]
+                    worker.editOwner = self.draining ? self : nil
+                    worker.capturing = capture
+                    worker.fields = lamp?.fields ?? changes
+                    worker.toneBatch = tones
+                    worker.levelBatch = levels
                     let error = await worker.execute(command, bulb: bulb, label: label)
                     if !self.stopping {
                         if error == nil || worker.readPower != nil { self.unreachable.remove(bulb.id) }
@@ -148,10 +144,8 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         }
         if edits.isEmpty {
             report(failures.isEmpty ? (selected.count == 1 ? "Light confirmed" : "\(selected.count) lights confirmed") : failures.joined(separator: "\n"))
-            if !prepareOnly {
-                WidgetStatus.update(failed: !failures.isEmpty)
-                UIAccessibility.post(notification: .announcement, argument: message)
-            }
+            WidgetStatus.update(failed: !failures.isEmpty)
+            UIAccessibility.post(notification: .announcement, argument: message)
         }
         return failures.isEmpty
     }
@@ -165,7 +159,15 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
             }
             operationTimeout = timeout
             DispatchQueue.main.asyncAfter(deadline: .now() + 9, execute: timeout)
-            control(bulb, warming || action == .toggle ? nil : action == .on)
+            let power: Bool? = capturing || action == .toggle ? nil : action == .on
+            if preparing {
+                preparing = false
+                target = Nearby(id: bulb.id, name: bulb.name, signal: nil)
+                desired = power
+                enter(stage, "Continuing Bluetooth connection…", seconds: 3.5)
+            } else {
+                control(bulb, power)
+            }
         }
         return ok ? nil : "\(label): \(message)"
     }
@@ -196,6 +198,32 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     private var target: Nearby?
     private var desired: Bool?
     private var retried = false
+
+    // Discovery only. Never read protected values or change a lamp on activation.
+    func setForeground(_ active: Bool) {
+        foreground = active
+        for worker in workers.values {
+            worker.foreground = active
+            if !active && worker.pendingResult == nil {
+                worker.preparing = false
+                worker.releaseConnection()
+                worker.stage = .idle
+            }
+        }
+        if active { prepareConnections() }
+    }
+
+    func prepareConnections(id: String = "all") {
+        guard foreground, !busy, CBManager.authorization == .allowedAlways else { return }
+        for bulb in bulbs where id == "all" || id == bulb.id.uuidString {
+            let worker = workers[bulb.id] ?? HueController()
+            workers[bulb.id] = worker
+            guard !worker.busy, worker.device == nil else { continue }
+            worker.foreground = true
+            worker.preparing = true
+            worker.begin(Nearby(id: bulb.id, name: bulb.name, signal: nil), power: nil)
+        }
+    }
 
     private func closeWarmConnections() {
         for worker in workers.values { worker.releaseConnection() }
@@ -246,7 +274,6 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     func dismissMessage() { if !busy { message = "" } }
 
     func cancel() {
-        stopGeneration += 1
         edits = EditQueue()
         pendingLevel = nil
         guard running else {
@@ -311,7 +338,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
             }
         }
         deadline = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + (pendingResult == nil ? seconds : min(seconds, 3.5)), execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (preparing ? min(seconds, 5) : (pendingResult == nil ? seconds : min(seconds, 3.5))), execute: work)
     }
 
     private func startCentral() {
@@ -340,7 +367,14 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     }
 
     private func finish(_ text: String, confirmed: Bool = false, superseded: Bool = false) {
-        if !confirmed, let target, let readPower, !warming || capturing {
+        if preparing {
+            preparing = false
+            releaseConnection()
+            stage = .idle
+            Diagnostics.log("BLE preparation ended: \(text)")
+            return
+        }
+        if !confirmed, let target, let readPower {
             do { try persist(target, on: readPower, tone: readTone, level: readLevel) }
             catch { Diagnostics.log("Partial confirmation could not be saved") }
         }
@@ -351,20 +385,12 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         }
         toneBatch = nil
         levelBatch = nil
-        warming = false
         capturing = false
         batch = nil
         request = nil
         setting = nil
         if (confirmed || superseded) && pendingResult != nil && cachedPower != nil {
-            deadline?.cancel()
-            let expiry = DispatchWorkItem { [weak self] in
-                guard let self, self.stage == .idle else { return }
-                self.releaseConnection()
-            }
-            idleTimer = expiry
-            reuseUntil = .now() + 20
-            DispatchQueue.main.asyncAfter(deadline: reuseUntil, execute: expiry)
+            retainConnection()
         } else { releaseConnection() }
         stage = .idle
         report(text)
@@ -376,7 +402,20 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         result?.resume(returning: confirmed)
     }
 
+    private func retainConnection() {
+        deadline?.cancel()
+        idleTimer?.cancel()
+        let expiry = DispatchWorkItem { [weak self] in
+            guard let self, self.stage == .idle else { return }
+            self.releaseConnection()
+        }
+        idleTimer = expiry
+        reuseUntil = .now() + (foreground ? 60 : 20)
+        DispatchQueue.main.asyncAfter(deadline: reuseUntil, execute: expiry)
+    }
+
     private func fail(_ text: String) {
+        if preparing { finish(text); return }
         guard !retried else { finish(text); return }
         if let target {
             batch?.reconnecting(target.id)
@@ -497,6 +536,13 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         controls = detected
         Diagnostics.log("BLE controls: \(detected.summary)")
         cachedPower = power
+        if preparing {
+            preparing = false
+            stage = .idle
+            retainConnection()
+            Diagnostics.log("BLE ready before first command")
+            return
+        }
         // A protected read lets iOS negotiate encryption and present its pairing sheet.
         enter(.reading, "Reading power. Tap Pair if prompted.", seconds: 30)
         p.readValue(for: power)
@@ -541,7 +587,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
             finish("Unsupported setting. Available: " + controls.summary)
             return
         }
-        if pendingResult != nil && !warming && desired == nil {
+        if pendingResult != nil && desired == nil {
             guard let batch, let control = cachedPower else { finish("Missing power command."); return }
             enter(.waiting, "Checking lights…")
             batch.readyToToggle(target.id, isOn: on) { [weak self] destination in

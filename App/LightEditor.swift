@@ -28,6 +28,20 @@ struct LightEditor: View {
                             Slider(value: $draft.kelvin, in: 2000...6500, step: 100)
                                 .accessibilityLabel("Color temperature")
                             HStack { Text("Warm"); Spacer(); Text("Cool") }.font(.caption)
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 76))], spacing: 10) {
+                                ForEach([2200, 2700, 4000, 6500], id: \.self) { k in
+                                    let look = LightLook(kelvin: Double(k), white: true)
+                                    Button {
+                                        if draft.kelvin == look.kelvin { send(.tone) }
+                                        else { draft.kelvin = look.kelvin }
+                                    } label: {
+                                        Text("\(k.formatted(.number.grouping(.never))) K")
+                                            .font(.subheadline.bold()).foregroundStyle(.black)
+                                            .frame(maxWidth: .infinity, minHeight: 44)
+                                            .background(look.color, in: Capsule())
+                                    }.buttonStyle(.plain)
+                                }
+                            }
                         }.padding(.vertical)
                     } else {
                         ColorWheel(look: $draft)
@@ -67,7 +81,7 @@ struct LightEditor: View {
             }
             .background(LinearGradient(colors: [draft.color.opacity(0.18), Color.clear], startPoint: .top, endPoint: .center))
             .tint(draft.color.mix(with: .white, by: 0.45))
-            .onAppear { hue.drain(id: id, prepare: true) }
+            .onAppear { hue.prepareConnections(id: id) }
             .onChange(of: draft) { old, new in
                 var fields: LookFields = []
                 if old.white != new.white || old.tone != new.tone { fields.insert(.tone) }
