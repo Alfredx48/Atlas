@@ -2289,7 +2289,7 @@ internal static class DirectLan
                         }
                     }
 
-                    return Encoding.UTF8.GetBytes($$"""{"id":{{id}},"method":"setPilot","result":{"success":true}}""");
+                    return Encoding.UTF8.GetBytes($$"""{"id":{{id}},"method":"setPilot","result":{"success":true} }""");
                 }
 
                 return null;
@@ -2421,7 +2421,7 @@ internal static class DirectLan
                     }
 
                     return Encoding.UTF8.GetBytes(
-                        $$"""{"msg":{"cmd":"devStatus","data":{"onOff":{{(snap.Power ? 1 : 0)}},"brightness":{{snap.Brightness}},"color":{"r":{{snap.Rgb.R}},"g":{{snap.Rgb.G}},"b":{{snap.Rgb.B}}},"colorTemInKelvin":{{snap.Kelvin}}}}}""");
+                        $$"""{"msg":{"cmd":"devStatus","data":{"onOff":{{(snap.Power ? 1 : 0)}},"brightness":{{snap.Brightness}},"color":{"r":{{snap.Rgb.R}},"g":{{snap.Rgb.G}},"b":{{snap.Rgb.B}} },"colorTemInKelvin":{{snap.Kelvin}} } } }""");
                 }
 
                 WriteCount++;
