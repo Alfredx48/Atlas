@@ -7,7 +7,27 @@ struct GalleryRecipe: Identifiable {
     let percent: Int
     let colors: [UInt32]
 
-    private init(_ id: Int, _ name: String, _ percent: Int, _ colors: [UInt32]) {
+    let collection: String
+
+    private struct PaletteRecord: Decodable {
+        let id, percent: Int
+        let name, collection: String
+        let colors: [String]
+    }
+
+    static let additions: [Self] = {
+        let url = Bundle.main.bundleURL.appendingPathComponent("ExtraScenes.json")
+        guard let data = try? Data(contentsOf: url),
+              let records = try? JSONDecoder().decode([PaletteRecord].self, from: data) else { return [] }
+        return records.compactMap { record in
+            let colors = record.colors.compactMap { UInt32($0.dropFirst(), radix: 16) }
+            guard colors.count == 3, (1...100).contains(record.percent) else { return nil }
+            return GalleryRecipe(record.id, record.name, record.percent, colors, collection: record.collection)
+        }
+    }()
+
+    private init(_ id: Int, _ name: String, _ percent: Int, _ colors: [UInt32], collection: String = "Originals") {
+        self.collection = collection
         self.id = id
         self.name = name
         self.percent = percent

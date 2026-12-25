@@ -179,9 +179,13 @@ struct PowerBatchTests {
         let recipes = GalleryRecipe.all
         precondition(Set(recipes.map(\.name)).count == 23)
         let room = [a,b,c].map { Bulb(id: $0, name: "Lamp", isOn: false, confirmed: Date()) }
-        let options = recipes + GalleryRecipe.actionExtras
+        let options = recipes + GalleryRecipe.actionExtras + GalleryRecipe.additions
+        for collection in ["Nature", "At home", "Electric"] {
+            precondition(GalleryRecipe.additions.filter { $0.collection == collection }.count == 50)
+        }
+        precondition(Set(GalleryRecipe.additions.map { $0.colors.sorted() }).count == 150)
         precondition(Set(options.map(\.id)).count == options.count)
-        precondition(Set(options.map(\.id)) == Set(0...43))
+        precondition(Set(options.map(\.id)) == Set(0...193))
         precondition(Set(options.map { $0.name.lowercased() }).count == options.count)
         let reading = recipes.first { $0.id == 6 }!.look(at: 0)
         precondition(reading.white && reading.kelvin == 2700)
@@ -206,7 +210,7 @@ struct PowerBatchTests {
                 precondition(value.tone.count == (value.white ? 2 : 4))
             }
         }
-        print("23 gallery scene checks passed")
+        print("194 preset checks passed")
         print("Scene checks passed")
         print("Live edit checks passed")
         print("Color encoding checks passed")
