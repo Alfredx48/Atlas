@@ -31,6 +31,11 @@ struct Home: View {
                             .listRowBackground(Color.clear)
                     }
                     ScenesSection(hue: hue)
+                    NavigationLink {
+                        LayoutEditor(bulbs: hue.bulbs)
+                    } label: {
+                        Label("Widget layout", systemImage: "square.grid.2x2")
+                    }
                     Section("My lights") {
                         ForEach(hue.bulbs) { bulb in
                             bulbRow(bulb)

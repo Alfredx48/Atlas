@@ -80,7 +80,7 @@ struct SceneEditor: View {
             Form {
                 Section {
                     TextField("Scene name", text: $draft.name)
-                    Toggle("Show in Scenes widget", isOn: $draft.favorite)
+                    Toggle("Favorite", isOn: $draft.favorite)
                     if duplicate { Text("Choose another name.").foregroundStyle(.red) }
                 }
                 Section {
@@ -144,8 +144,7 @@ struct SceneEditor: View {
         do {
             try LightScene.save(next)
             scenes = next
-            WidgetCenter.shared.reloadTimelines(ofKind: "LightSwitch.Scenes")
-            WidgetCenter.shared.reloadTimelines(ofKind: "LightSwitch.Actions")
+            WidgetCenter.shared.reloadTimelines(ofKind: "LightSwitch")
             LightShortcuts.updateAppShortcutParameters()
             dismiss()
         } catch { self.error = "Couldn’t save scenes. Try again." }

@@ -16,7 +16,7 @@ struct SceneGallery: View {
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 20) {
-                Text("Try a scene on all lights or save a copy to customize it. Colors and brightness are estimated from the recording.")
+                Text("Try a scene on all lights or edit a copy to customize it. Colors and brightness are estimated from the recording.")
                     .font(.subheadline).foregroundStyle(.secondary)
                 ForEach(matches) { recipe in
                     card(recipe)
@@ -90,7 +90,7 @@ struct SceneGallery: View {
                         }
                         draft = copy
                     } label: {
-                        Label("Save", systemImage: "plus").frame(maxWidth: .infinity)
+                        Label("Edit copy", systemImage: "pencil").frame(maxWidth: .infinity)
                     }.buttonStyle(.bordered)
                 }.controlSize(.large)
             }.padding([.horizontal,.bottom]).padding(.top, 4)

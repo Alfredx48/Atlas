@@ -1,6 +1,7 @@
 import AppIntents
 import Foundation
 import SwiftUI
+import ImageIO
 
 struct ActionScope: AppEntity {
     static var typeDisplayRepresentation: TypeDisplayRepresentation = "Room or light"
@@ -36,9 +37,9 @@ struct TileChoice: AppEntity {
     let name: String
     let detail: String
     let symbol: String
-    var thumbnail: Data? = nil
+    var swatches: [UInt32] = []
     var displayRepresentation: DisplayRepresentation {
-        let image = thumbnail.map { DisplayRepresentation.Image(data: $0, isTemplate: false) }
+        let image = swatchPNG.map { DisplayRepresentation.Image(data: $0, isTemplate: false) }
             ?? .init(systemName: symbol)
         return .init(title: "\(name)", subtitle: "\(detail)", image: image)
     }
@@ -46,7 +47,10 @@ struct TileChoice: AppEntity {
     static func list(_ bulbs: [Bulb], _ scenes: [LightScene]) -> [Self] {
         // Keep the primary switch and scenes ahead of repeated room and lamp controls.
         var choices = [Self(id: "toggle", name: "On/Off", detail: "Selected location", symbol: "circle.lefthalf.filled")]
-        choices += scenes.map { Self(id: "scene:" + $0.id.uuidString, name: $0.name, detail: "Saved scene", symbol: "sparkles") }
+        choices += scenes.map { scene in
+            Self(id: "scene:" + scene.id.uuidString, name: scene.name, detail: "Saved scene", symbol: "sparkles",
+                 swatches: scene.lamps.prefix(8).map { $0.on ? ($0.tone?.swatchRGB ?? 0xffc264) : 0x494953 })
+        }
         choices += recipes.map { Self(id: "recipe:\($0.id)", name: $0.name, detail: "Preset", symbol: "photo") }
         choices += ColorPreset.choices.map { Self(id: "color:" + $0.id, name: $0.id, detail: "Color", symbol: "paintpalette") }
         for location in ActionScope.list(bulbs) {
@@ -71,33 +75,24 @@ struct TileChoice: AppEntity {
 }
 
 struct TileQuery: EntityStringQuery {
-    private func load(_ select: ([TileChoice]) -> [TileChoice]) async -> [TileChoice] {
+    private func load() -> [TileChoice] {
         let scenes = (try? LightScene.read()) ?? []
-        let choices = select(TileChoice.list(Bulb.loadAll(), scenes))
-        return await MainActor.run {
-            choices.map { choice in
-                var result = choice
-                result.thumbnail = ActionBadge.thumbnail(for: choice, scenes: scenes)
-                return result
-            }
-        }
+        return TileChoice.list(Bulb.loadAll(), scenes)
     }
+
     func suggestedEntities() async throws -> [TileChoice] {
-        await load { $0 }
+        load()
     }
 
     func entities(for identifiers: [String]) async throws -> [TileChoice] {
-        await load { choices in
-            identifiers.map { id in choices.first { $0.id == id } ??
+        let choices = load()
+        return identifiers.map { id in choices.first { $0.id == id } ??
                 TileChoice(id: id, name: "Unavailable", detail: "Edit widget", symbol: "questionmark") }
-        }
     }
 
     func entities(matching string: String) async throws -> [TileChoice] {
-        await load { choices in
-            choices.filter {
-                $0.name.localizedCaseInsensitiveContains(string) || $0.detail.localizedCaseInsensitiveContains(string)
-            }
+        load().filter {
+            $0.name.localizedCaseInsensitiveContains(string) || $0.detail.localizedCaseInsensitiveContains(string)
         }
     }
 }
@@ -188,20 +183,69 @@ struct ActionBadge: View {
     }
 }
 
-extension ActionBadge {
-    // Keep the picker payload small. Only saved scenes can change between queries.
-    @MainActor private static var icons: [String: Data] = [:]
+private extension LightLook {
+    var swatchRGB: UInt32 {
+        func byte(_ value: Double) -> UInt32 { UInt32(max(0, min(255, value * 255))) }
+        if white {
+            let t = (kelvin - 2000) / 4500
+            return byte(1 - 0.30*t) << 16 | byte(0.64 + 0.23*t) << 8 | byte(0.26 + 0.74*t)
+        }
+        func channel(_ n: Double) -> UInt32 {
+            let k = (n + hue * 6).truncatingRemainder(dividingBy: 6)
+            return byte(1 - saturation * max(0, min(k, 4 - k, 1)))
+        }
+        return channel(5) << 16 | channel(3) << 8 | channel(1)
+    }
+}
 
-    @MainActor
-    static func thumbnail(for choice: TileChoice, scenes: [LightScene]) -> Data? {
-        let key = choice.power?.rawValue ?? choice.id
-        if let cached = icons[key] { return cached }
-        let badge = ActionBadge(choice: choice, scenes: scenes)
-            .environment(\.colorScheme, .dark)
-        let renderer = ImageRenderer(content: badge)
-        renderer.scale = 2
-        guard let png = renderer.uiImage?.pngData() else { return nil }
-        if !key.hasPrefix("scene:") { icons[key] = png }
-        return png
+extension TileChoice {
+    // App Intents may resolve rows outside a SwiftUI view hierarchy. Draw a tiny
+    // transparent PNG without creating views, decoding photos or hopping queues.
+    var swatchPNG: Data? {
+        let palette: [UInt32]
+        if let recipe { palette = recipe.colors }
+        else if let color { palette = [color.look.swatchRGB] }
+        else { palette = swatches }
+        guard let first = palette.first else { return nil }
+        let space = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(data: nil, width: 48, height: 48, bitsPerComponent: 8,
+                                  bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        ctx.addEllipse(in: CGRect(x: 1, y: 1, width: 46, height: 46))
+        ctx.clip()
+        let colors = (palette.count == 1 ? [first, first] : palette).map { rgb in
+            CGColor(red: CGFloat(rgb >> 16) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+                    blue: CGFloat(rgb & 255) / 255, alpha: 1)
+        }
+        guard let gradient = CGGradient(colorsSpace: space, colors: colors as CFArray, locations: nil) else { return nil }
+        ctx.drawLinearGradient(gradient, start: CGPoint(x: 8, y: 40), end: CGPoint(x: 40, y: 8),
+                               options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+        let data = NSMutableData()
+        guard let image = ctx.makeImage(),
+              let output = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(output, image, nil)
+        return CGImageDestinationFinalize(output) ? data as Data : nil
+    }
+}
+
+enum LayoutSize: Int, CaseIterable {
+    case small = 4, medium = 8, large = 16
+
+    var defaults: [String] {
+        Array(["toggle", "recipe:24", "recipe:23", "recipe:22", "recipe:26", "recipe:25",
+               "recipe:29", "recipe:30"].prefix(rawValue))
+    }
+
+    private var file: URL? { Diagnostics.directory?.appendingPathComponent("layout-\(rawValue).json") }
+
+    func read() -> [String] {
+        guard let file, let data = try? Data(contentsOf: file),
+              let ids = try? JSONDecoder().decode([String].self, from: data), !ids.isEmpty else { return defaults }
+        return Array(ids.prefix(rawValue))
+    }
+
+    func save(_ ids: [String]) throws {
+        guard let file, (1...rawValue).contains(ids.count) else { throw CocoaError(.fileWriteUnknown) }
+        try JSONEncoder().encode(ids).write(to: file, options: .atomic)
     }
 }

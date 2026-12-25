@@ -2,12 +2,34 @@ import AppIntents
 import SwiftUI
 import WidgetKit
 
-struct ChooseActions: WidgetConfigurationIntent {
+struct ChooseLight: WidgetConfigurationIntent {
     static var title: LocalizedStringResource = "Control your lights"
-    static var description = IntentDescription("Choose up to eight actions. Where limits every action to those lamps.")
+    static var description = IntentDescription("Choose actions here or leave Actions empty to use the layout in Light Switch.")
+    // Keep the original small widget target when upgrading.
+    @Parameter(title: "Light") var light: LightTarget?
     @Parameter(title: "Where") var location: ActionScope?
-    @Parameter(title: "Actions", size: [.systemMedium: .init(min: 0, max: 8)])
+    @Parameter(title: "Actions", size: [
+        .systemSmall: .init(min: 0, max: 4),
+        .systemMedium: .init(min: 0, max: 8),
+        .systemLarge: .init(min: 0, max: 16)
+    ])
     var actions: [TileChoice]?
+    static var parameterSummary: some ParameterSummary {
+        Summary {
+            \.$location
+            \.$actions
+        }
+    }
+}
+
+private extension WidgetFamily {
+    var layoutSize: LayoutSize {
+        switch self {
+        case .systemSmall: return .small
+        case .systemLarge: return .large
+        default: return .medium
+        }
+    }
 }
 
 struct ActionsEntry: TimelineEntry {
@@ -42,19 +64,30 @@ extension ActionsEntry {
 private struct ActionsProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> ActionsEntry {
         let options = TileChoice.list([], [])
-        let tiles = ["toggle", "recipe:24", "recipe:23", "recipe:22"].compactMap { id in
+        let tiles = context.family.layoutSize.defaults.compactMap { id in
             options.first { $0.id == id }
         }
         return ActionsEntry(location: .all, choices: tiles, scenes: [], failed: false)
     }
 
-    func snapshot(for configuration: ChooseActions, in context: Context) async -> ActionsEntry {
-        let chosen = Array((configuration.actions ?? []).prefix(8))
-        if context.isPreview && chosen.isEmpty { return placeholder(in: context) }
-        return ActionsEntry.resolve(chosen, scopeID: configuration.location?.id ?? "all", bulbs: Bulb.loadAll())
+    func snapshot(for configuration: ChooseLight, in context: Context) async -> ActionsEntry {
+        let size = context.family.layoutSize
+        var chosen = Array((configuration.actions ?? []).prefix(size.rawValue))
+        if chosen.isEmpty {
+            if context.isPreview { return placeholder(in: context) }
+            let options = TileChoice.list(Bulb.loadAll(), (try? LightScene.read()) ?? [])
+            chosen = size.read().map { id in
+                options.first { $0.id == id } ?? TileChoice(id: id, name: "Unavailable", detail: "Edit layout", symbol: "questionmark")
+            }
+        }
+        var scope = configuration.location?.id ?? "all"
+        if size == .small, configuration.location == nil, let old = configuration.light, old.id != "all" {
+            scope = "lamp:" + old.id
+        }
+        return ActionsEntry.resolve(chosen, scopeID: scope, bulbs: Bulb.loadAll())
     }
 
-    func timeline(for configuration: ChooseActions, in context: Context) async -> Timeline<ActionsEntry> {
+    func timeline(for configuration: ChooseLight, in context: Context) async -> Timeline<ActionsEntry> {
         let entry = await snapshot(for: configuration, in: context)
         Diagnostics.log("Actions widget loaded \(entry.choices.count) tiles")
         return Timeline(entries: [entry], policy: .never)
@@ -95,20 +128,24 @@ private struct ActionCell: View {
 }
 
 struct ActionGrid: View {
+    @Environment(\.widgetFamily) private var family
     let entry: ActionsEntry
     var body: some View {
         let count = entry.choices.count
         if count == 0 {
             Text("Edit to select your light actions").font(.subheadline).foregroundStyle(.white.opacity(0.8))
         } else {
-            let columns = count <= 2 ? count : (count + 1) / 2
+            let compact = count > family.layoutSize.rawValue / 2
+            let columns = family == .systemSmall ? (compact ? 2 : 1) :
+                (compact ? (count <= 6 ? 3 : 4) : min(count, 2))
+            let rows = (count + columns - 1) / columns
             VStack(spacing: 7) {
-                ForEach(0..<(count <= 2 ? 1 : 2), id: \.self) { row in
+                ForEach(0..<rows, id: \.self) { row in
                     HStack(spacing: 7) {
                         ForEach(0..<columns, id: \.self) { col in
                             let i = row * columns + col
                             if i < count {
-                                ActionCell(entry: entry, choice: entry.choices[i], compact: count > 4)
+                                ActionCell(entry: entry, choice: entry.choices[i], compact: compact)
                             } else { Color.clear }
                         }
                     }
@@ -138,12 +175,12 @@ struct ActionsSurface: View {
 
 struct ActionsWidget: Widget {
     var body: some WidgetConfiguration {
-        AppIntentConfiguration(kind: "LightSwitch.Actions", intent: ChooseActions.self, provider: ActionsProvider()) { entry in
+        AppIntentConfiguration(kind: "LightSwitch", intent: ChooseLight.self, provider: ActionsProvider()) { entry in
             ActionsSurface(entry: entry)
         }
         .contentMarginsDisabled()
-        .configurationDisplayName("Actions")
-        .description("Mix power, scenes and colors in up to eight buttons.")
-        .supportedFamilies([.systemMedium])
+        .configurationDisplayName("Light Switch")
+        .description("Choose power, scenes and colors here or in Light Switch → Widget layout.")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
