@@ -5,22 +5,28 @@ import WidgetKit
 @main
 struct LightSwitchApp: App {
     @StateObject private var hue = HueController.shared
+    @AppStorage("desktopMode") private var desktopMode = false
     @Environment(\.scenePhase) private var phase
     init() {
         _ = ProStore.shared
         LightShortcuts.updateAppShortcutParameters()
     }
     var body: some Scene { WindowGroup {
-        Home(hue: hue).preferredColorScheme(.dark).tint(Color.amber)
+        Group {
+            if desktopMode { DesktopRemote() }
+            else { Home(hue: hue) }
+        }.preferredColorScheme(.dark).tint(Color.amber)
             .onChange(of: phase, initial: true) { _, next in
-                if next != .inactive { hue.setForeground(next == .active) }
+                if next != .inactive { hue.setForeground(next == .active && !desktopMode) }
                 if next == .active { Task { await ProStore.shared.refresh() } }
             }
+            .onChange(of: desktopMode) { _, enabled in hue.setForeground(phase == .active && !enabled) }
     } }
 }
 
 struct Home: View {
     @ObservedObject var hue: HueController
+    @AppStorage("desktopMode") private var desktopMode = false
     private struct EditorTarget: Identifiable {
         let id: String
         let title: String
@@ -137,6 +143,10 @@ struct Home: View {
 
     private var settings: some View {
         List {
+            Section {
+                Button { desktopMode = true } label: { Label("Desktop mode", systemImage: "desktopcomputer") }
+                    .disabled(hue.busy)
+            } footer: { Text("Use lights connected to Glowharp on your Windows PC.") }
             discovery
             Section("Experimental") {
                 NavigationLink { NetworkSetup(hue: hue) } label: {

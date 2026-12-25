@@ -91,6 +91,10 @@ struct NetworkLight: Codable, Equatable {
                   url.query == nil, url.fragment == nil, ["","/"].contains(url.path) else { return false }
             return entity.range(of: #"^light\.[a-z0-9_]+$"#, options: .regularExpression) != nil
         }
+        return Self.privateAddress(host)
+    }
+
+    static func privateAddress(_ host: String) -> Bool {
         let parts = host.split(separator: ".").compactMap { UInt8($0) }
         guard parts.count == 4, parts.map({ String($0) }).joined(separator: ".") == host,
               (1...254).contains(parts[3]) else { return false }
