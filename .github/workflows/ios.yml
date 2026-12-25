@@ -21,11 +21,13 @@ jobs:
       - name: Test grouped command timing
         run: |
           xcrun swiftc App/PowerBatch.swift App/GalleryRecipe.swift Shared/LightLook.swift Shared/HueStatus.swift Shared/LightScene.swift Shared/Bulb.swift Shared/Diagnostics.swift Shared/ProAccess.swift Tests/PowerBatchTests.swift -o "$RUNNER_TEMP/power-tests"
+          cp Shared/ExtraScenes.json "$RUNNER_TEMP/"
           "$RUNNER_TEMP/power-tests"
       - name: Verify embedded widget and app metadata
         run: |
           app="$RUNNER_TEMP/Derived/Build/Products/Release-iphoneos/LightSwitch.app"
           for target in "$app" "$app/PlugIns/LightWidget.appex"; do
+            cmp Shared/ExtraScenes.json "$target/ExtraScenes.json"
             test "$(plutil -extract CFBundleDisplayName raw -o - "$target/Info.plist")" = Glowharp
           done
           test "$(plutil -extract UIDeviceFamily json -o - "$app/Info.plist")" = '[1]'

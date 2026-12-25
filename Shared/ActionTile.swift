@@ -44,7 +44,7 @@ struct TileChoice: AppEntity {
             ?? .init(systemName: symbol)
         return .init(title: "\(name)", subtitle: "\(detail)", image: image)
     }
-    static let recipes = GalleryRecipe.all + GalleryRecipe.actionExtras
+    static let recipes = GalleryRecipe.all + GalleryRecipe.actionExtras + GalleryRecipe.additions
     static let toggle = Self(id: "toggle", name: "On/Off", detail: "Selected location", symbol: "circle.lefthalf.filled")
     static func list(_ bulbs: [Bulb], _ scenes: [LightScene]) -> [Self] {
         // Keep the primary switch and scenes ahead of repeated room and lamp controls.

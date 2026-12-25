@@ -5,6 +5,7 @@ struct SceneGallery: View {
     @Binding var scenes: [LightScene]
     @ObservedObject private var store = ProStore.shared
     @State private var showPro = false
+    @State private var collection = "All scenes"
     @State private var search = ""
     @State private var draft: LightScene?
     @State private var offsets: [Int: Int] = [:]
@@ -12,7 +13,10 @@ struct SceneGallery: View {
     @State private var applying = false
 
     private var matches: [GalleryRecipe] {
-        GalleryRecipe.all.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }
+        (GalleryRecipe.all + GalleryRecipe.additions).filter {
+            (collection == "All scenes" || $0.collection == collection) &&
+            (search.isEmpty || $0.name.localizedCaseInsensitiveContains(search))
+        }
     }
 
     var body: some View {
@@ -30,6 +34,13 @@ struct SceneGallery: View {
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("Scene gallery")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Picker("Collection", selection: $collection) {
+                    ForEach(["All scenes", "Originals", "Nature", "At home", "Electric"], id: \.self) { Text($0) }
+                }.pickerStyle(.menu)
+            }
+        }
         .searchable(text: $search, prompt: "Find a scene")
         .sheet(isPresented: $showPro) { ProSheet() }
         .sheet(item: $draft) { scene in
@@ -45,8 +56,16 @@ struct SceneGallery: View {
     private func card(_ recipe: GalleryRecipe) -> some View {
         let offset = offsets[recipe.id, default: 0]
         return VStack(spacing: 0) {
-            Image("gallery\(recipe.id)")
-                .resizable().scaledToFit()
+            Group {
+                if recipe.collection == "Originals" {
+                    Image("gallery\(recipe.id)").resizable().scaledToFit()
+                } else {
+                    LinearGradient(colors: recipe.colors.indices.map {
+                        recipe.look(at: ($0 + offset) % recipe.colors.count).color
+                    }, startPoint: .topLeading, endPoint: .bottomTrailing)
+                    .aspectRatio(1.9, contentMode: .fit)
+                }
+            }
                 .overlay(LinearGradient(colors: [.clear, .black.opacity(0.78)], startPoint: .center, endPoint: .bottom))
                 .overlay(alignment: .bottomLeading) {
                     Text(recipe.name).font(.title2.bold()).foregroundStyle(.white).padding()
