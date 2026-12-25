@@ -15,7 +15,7 @@ targets:
   LightSwitch:
     type: application
     platform: iOS
-    sources: [App, Shared/Diagnostics.swift, Shared/Bulb.swift, Shared/LightLook.swift, Shared/HueStatus.swift, Shared/LightScene.swift, Shared/Palette.swift, Shared/SwitchIntent.swift, Shared/ActionTile.swift, Shared/ProAccess.swift, Shared/Gallery.xcassets, Shared/ExtraScenes.json]
+    sources: [App, Shared/Diagnostics.swift, Shared/Bulb.swift, Shared/LightLook.swift, Shared/HueStatus.swift, Shared/LightScene.swift, Shared/Palette.swift, Shared/SwitchIntent.swift, Shared/ActionTile.swift, Shared/WidgetPreset.swift, Shared/ProAccess.swift, Shared/Gallery.xcassets, Shared/ExtraScenes.json]
     settings:
       base:
         TARGETED_DEVICE_FAMILY: "1"
@@ -32,7 +32,7 @@ targets:
   LightWidget:
     type: app-extension
     platform: iOS
-    sources: [Widget, App/GalleryRecipe.swift, Shared/Diagnostics.swift, Shared/Bulb.swift, Shared/LightLook.swift, Shared/HueStatus.swift, Shared/LightScene.swift, Shared/Palette.swift, Shared/SwitchIntent.swift, Shared/ActionTile.swift, Shared/ProAccess.swift, Shared/Gallery.xcassets, Shared/ExtraScenes.json]
+    sources: [Widget, App/GalleryRecipe.swift, Shared/Diagnostics.swift, Shared/Bulb.swift, Shared/LightLook.swift, Shared/HueStatus.swift, Shared/LightScene.swift, Shared/Palette.swift, Shared/SwitchIntent.swift, Shared/ActionTile.swift, Shared/WidgetPreset.swift, Shared/ProAccess.swift, Shared/Gallery.xcassets, Shared/ExtraScenes.json]
     settings:
       base:
         TARGETED_DEVICE_FAMILY: "1"

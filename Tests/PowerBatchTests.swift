@@ -187,6 +187,18 @@ struct PowerBatchTests {
         precondition(Set(options.map(\.id)).count == options.count)
         precondition(Set(options.map(\.id)) == Set(0...193))
         precondition(Set(options.map { $0.name.lowercased() }).count == options.count)
+        let layouts = WidgetPreset.allCases.filter { $0 != .custom }
+        precondition(layouts.count == 10 && WidgetPreset.custom.actions(capacity: 8) == nil)
+        let valid = Set(options.map { "recipe:\($0.id)" })
+        for capacity in [4, 8, 16] {
+            let grids = layouts.compactMap { $0.actions(capacity: capacity) }
+            precondition(Set(grids).count == 10)
+            for grid in grids {
+                precondition(grid.count == capacity && Set(grid).count == capacity)
+                precondition(grid.first == "toggle" && grid.dropFirst().allSatisfy(valid.contains))
+            }
+        }
+        print("30 widget preset layouts passed")
         let reading = recipes.first { $0.id == 6 }!.look(at: 0)
         precondition(reading.white && reading.kelvin == 2700)
         let sunrise = recipes.first { $0.id == 24 }!

@@ -75,14 +75,14 @@ Page Light uses warm white at 2700 K. Three lamps use the first, middle and last
 
 ### Actions widget
 
-Add **Glowharp** in small (4 actions), medium (8) or large (16). Replace retired Light colors, Scenes or Actions widgets with this one. In the app, open **Widget layout**, choose a size, remove unwanted actions, add scenes and drag to reorder. Changes save automatically. To override a single widget, hold it and choose **Edit Widget → Actions**. Clear that list to resume using the app layout. Try **On/Off**, **Daybreak** (Preset), **Apricot Lane** and **Tangerine**. Daybreak uses gold, warm white and cream at 100% with no animation.
+Add **Glowharp** in small (4 actions), medium (8) or large (16). Replace retired Light colors, Scenes or Actions widgets with this one. In the app, open **Widget layout**, choose a size, remove unwanted actions, add scenes and drag to reorder. Changes save automatically. For one of ten ready-made grids, hold a widget and choose **Edit Widget → Preset**. Each starts with one On/Off switch for **Where**, followed by 3, 7 or 15 scenes. Choosing **Custom** restores the previous actions. Medium and large presets require Pro. To override a single custom widget, choose **Edit Widget → Actions**. Clear that list to resume using the app layout. Try **On/Off**, **Daybreak** (Preset), **Apricot Lane** and **Tangerine**. Daybreak uses gold, warm white and cream at 100% with no animation.
 
 To group bulbs, use **… → Rename or set room** on each lamp and enter the same room name. Rooms are local. Where defaults to all lights and limits every tile, including saved scenes and individual power actions. Choose **Selected location** for power actions that should follow Where. Edit unavailable tiles after removing a scene or renaming a room.
 
 
 ### Home
 
-Tap **Turn off** or **Turn on** to set every lamp. Hold the button to choose either command. When lamps disagree or one is unreachable, both commands appear. Drag brightness to turn on all lamps at the same level while keeping each color. Tap Color for the wheel and white temperature. Tap a scene to apply it, the pencil to edit a saved scene, or Gallery to edit a preset copy. Favorites come first. Tap a lamp name to adjust it, its power symbol to toggle it, or its menu for more controls. The gear opens Settings for pairing, widget layout, Siri and diagnostics.
+Tap the **All lights** power button. If any responding lamp is on, the group turns off. Otherwise the group turns on. Hold the button to choose either command explicitly. Drag brightness to turn on all lamps at the same level while keeping each color. Tap Color for the wheel and white temperature. Tap a scene to apply it, the pencil to edit a saved scene, or Gallery to edit a preset copy. Favorites come first. Tap a lamp name to adjust it, its power symbol to toggle it, or its menu for more controls. The gear opens Settings for pairing, widget layout, Siri and diagnostics.
 
 ### Refresh and compatibility
 

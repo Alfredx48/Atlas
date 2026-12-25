@@ -7,6 +7,7 @@ struct LayoutEditor: View {
     @State private var size: LayoutSize
     @State private var ids: [String]
     @State private var scenes = (try? LightScene.read()) ?? []
+    @State private var previewing = false
     @State private var picking = false
     @State private var showPro = false
     @State private var search = ""
@@ -42,6 +43,9 @@ struct LayoutEditor: View {
                 Text(store.isPro ? "Medium" : "Medium · Pro").tag(LayoutSize.medium)
                 Text(store.isPro ? "Large" : "Large · Pro").tag(LayoutSize.large)
             }.pickerStyle(.segmented)
+            Button { previewing = true } label: {
+                Label("Browse 10 widget presets", systemImage: "square.grid.2x2")
+            }
             if locked {
                 Section {
                     Button { showPro = true } label: {
@@ -97,7 +101,7 @@ struct LayoutEditor: View {
                 if locked {
                     Text("On and Off are free on larger widgets. Pro lets you customize this layout.")
                 } else {
-                    Text("Changes save automatically. Widgets with their own Actions keep those choices. Clear Actions in Edit Widget or add a fresh widget to use this layout.")
+                    Text("Changes save automatically. To use this layout, choose Custom and clear Actions in Edit Widget.")
                 }
             }
             Button {
@@ -131,6 +135,28 @@ struct LayoutEditor: View {
         .onChange(of: store.isPro) { _, isPro in
             if !isPro && size.requiresPro {
                 picking = false
+            }
+        }
+        .sheet(isPresented: $previewing) {
+            NavigationStack {
+                List {
+                    Text("Hold a Home Screen widget and choose Edit Widget → Preset. On/Off controls the lights selected in Where. Choose Custom to return to your own actions.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    Section("On/Off + \(size.rawValue - 1) scenes") {
+                        ForEach(WidgetPreset.allCases.filter { $0 != .custom }, id: \.self) { preset in
+                            DisclosureGroup(preset.rawValue) {
+                                ForEach(preset.actions(capacity: size.rawValue) ?? [], id: \.self) { id in
+                                    if let choice = options.first(where: { $0.id == id }) {
+                                        row(choice)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                .navigationTitle("Widget presets")
+                .toolbar { Button("Done") { previewing = false } }
+                .environment(\.editMode, .constant(.inactive))
             }
         }
         .sheet(isPresented: $picking) {
