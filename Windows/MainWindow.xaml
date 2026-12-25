@@ -33,6 +33,7 @@
    <DockPanel>
     <TextBlock DockPanel.Dock="Top" Text="My lights" FontSize="20" FontWeight="SemiBold" Margin="5,4,0,14"/>
     <Button DockPanel.Dock="Top" Name="Scan" Content="+   Scan for bulbs" Click="ScanClick" Background="#FFCB81" Foreground="#21180D"/>
+    <Button DockPanel.Dock="Top" Name="Add" Content="+   Add network light" Click="AddClick"/>
     <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Name="Devices"/></ScrollViewer>
    </DockPanel>
   </Border>

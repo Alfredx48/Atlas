@@ -10,7 +10,16 @@ public sealed record Reading(bool? Power = null, int? Level = null, byte[]? Tone
 
 sealed class Lamp
 {
+    public const string Assistant = "HomeAssistant";
     public ulong Address { get; set; }
+    // Null Kind is a Bluetooth bulb. Network lights have made-up addresses above the 48-bit Bluetooth range.
+    public string? Kind { get; set; }
+    public string? Endpoint { get; set; }
+    public string? Entity { get; set; }
+    public string? Secret { get; set; } // Home Assistant token, protected with DPAPI.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsBluetooth => Kind == null && Address <= 0xFFFF_FFFF_FFFF;
+    public static ulong NewNetworkAddress() => (ulong)Random.Shared.NextInt64() | 1UL << 63;
     public string Name { get; set; } = "";
     public bool? Power { get; set; }
     public int? Level { get; set; }

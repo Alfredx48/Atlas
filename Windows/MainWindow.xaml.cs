@@ -83,7 +83,7 @@ public partial class MainWindow : Window
             Colors.Children.Add(preset);
         }
         Draw(); DrawGallery();
-        Say(data.Lamps.Count==0 ? "Switch on the wall power, then scan for Bluetooth Hue bulbs." : "Showing last known readings. Refresh to check the bulbs.");
+        Say(data.Lamps.Count==0 ? "Switch on the wall power, then scan for Bluetooth Hue bulbs or add a network light." : "Showing last known readings. Refresh to check the bulbs.");
         if (test) return;
         Application.Current.Activated += (_,_)=>PrepareLights();
         MouseEnter += (_,_)=>{ if (IsActive) PrepareLights(); };
@@ -105,7 +105,7 @@ public partial class MainWindow : Window
     void PrepareLights()
     {
         if (!exiting && operation==null && data.Lamps.Count>0)
-            ble.Prewarm(data.Lamps.Select(l=>l.Address).ToArray());
+            ble.Prewarm(data.Lamps.Where(l=>l.IsBluetooth).Select(l=>l.Address).ToArray());
     }
 
     void Restore() { Show(); WindowState=WindowState.Normal; Activate(); }
@@ -221,14 +221,14 @@ public partial class MainWindow : Window
     CancellationToken Begin()
     {
         operation=new(); Stop.Visibility=Visibility.Visible;
-        Scan.IsEnabled=Refresh.IsEnabled=false;
+        Scan.IsEnabled=Add.IsEnabled=Refresh.IsEnabled=false;
         return operation.Token;
     }
     void End()
     {
         operation?.Dispose(); operation=null;
         Stop.Visibility=Visibility.Collapsed;
-        Scan.IsEnabled=Refresh.IsEnabled=true;
+        Scan.IsEnabled=Add.IsEnabled=Refresh.IsEnabled=true;
         pairing=false; Draw();
     }
     async Task Drain()
@@ -240,12 +240,18 @@ public partial class MainWindow : Window
             {
                 Say(job.Name+" · contacting lights…");
                 var targets=data.Lamps.Where(l=>job.Values.ContainsKey(l.Address)).ToArray();
-                var batch=new WriteGate(targets.Length);
+                var batch=new WriteGate(targets.Count(l=>l.IsBluetooth));
                 var errors=await Task.WhenAll(targets.Select(async lamp=>{
                     try
                     {
-                        await ble.ApplyAsync(lamp.Address,job.Values[lamp.Address],
-                            r=>Dispatcher.Invoke(()=>lamp.Confirm(r)),token,batch);
+                        if(lamp.IsBluetooth)
+                            await ble.ApplyAsync(lamp.Address,job.Values[lamp.Address],
+                                r=>Dispatcher.Invoke(()=>lamp.Confirm(r)),token,batch);
+                        else
+                        {
+                            var reading=await NetworkAsync(lamp,job.Values[lamp.Address],token);
+                            Dispatcher.Invoke(()=>lamp.Confirm(reading));
+                        }
                         failed.Remove(lamp.Address);
                         return null;
                     }
@@ -309,7 +315,7 @@ public partial class MainWindow : Window
         body.Children.Add(Btn("Remove from Glowharp",()=>{
             if(operation!=null) {MessageBox.Show(win,"Wait until the current operation ends.");return;}
             if(MessageBox.Show(win,"Remove this light from this PC’s Glowharp library?","Glowharp",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
-            ble.Forget(lamp.Address);data.Lamps.Remove(lamp);selection=null;Persist();Draw();win.Close();
+            if(lamp.IsBluetooth) ble.Forget(lamp.Address);data.Lamps.Remove(lamp);selection=null;Persist();Draw();win.Close();
         }));
         win.ShowDialog();
     }
@@ -383,5 +389,7 @@ public partial class MainWindow : Window
         queue.Add(new("a",new(){{1,new(true,45)}},true));
         queue.Add(new("all",new(){{1,new(true,80)},{2,new(true,80)}},true));
         Require(queue.Pop()!.Values[1].Level==45 && queue.Pop()!.Values.Count==2 && queue.Pop()==null);
+        CheckNetwork(Require);
+        DirectLan.SelfTest();
     }
 }
