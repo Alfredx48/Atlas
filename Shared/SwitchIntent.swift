@@ -126,6 +126,7 @@ enum WidgetStatus {
         WidgetCenter.shared.reloadTimelines(ofKind: "LightSwitch")
         WidgetCenter.shared.reloadTimelines(ofKind: "LightSwitch.Colors")
         WidgetCenter.shared.reloadTimelines(ofKind: "LightSwitch.Scenes")
+        WidgetCenter.shared.reloadTimelines(ofKind: "LightSwitch.Actions")
     }
 }
 

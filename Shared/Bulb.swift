@@ -8,6 +8,7 @@ struct Bulb: Codable, Identifiable {
     var look: LightLook?
     var confirmedBrightness: Double?
     var toneOnly: Bool?
+    var room: String?
 
     var brightness: Double? { confirmedBrightness ?? (toneOnly == true ? nil : look?.brightness) }
     var editorLook: LightLook {
@@ -38,3 +39,11 @@ struct Bulb: Codable, Identifiable {
 }
 
 enum PowerAction: String { case on, off, toggle }
+
+extension Bulb {
+    func belongs(to scope: String) -> Bool {
+        if scope == "all" || scope == "lamp:" + id.uuidString { return true }
+        guard let room, !room.isEmpty else { return false }
+        return scope == "room:" + room
+    }
+}

@@ -38,10 +38,14 @@ struct GalleryRecipe: Identifiable {
         Self(19, "Disturbia", 63, [0x00fed3, 0x91fefc, 0xff47bb, 0xff3f74, 0xff002e]),
         Self(20, "Magneto", 88, [0x2287ff, 0x01c7fe, 0x38fde7, 0xedfe3c, 0xffb300]),
         Self(21, "Hal", 76, [0x00eeff, 0x92dbff, 0xff4a50, 0xff6356, 0xfec936]),
+        Self(24, "Arise", 100, [0xffdf94, 0xfff3e6, 0xffedcf]),
     ]
 
     func look(at index: Int) -> LightLook {
         if name == "Read" { return LightLook(kelvin: 2700, brightness: Double(percent), white: true) }
+        if let kelvin = [25: 4000.0, 29: 6500, 30: 4300, 31: 2200, 32: 2000, 34: 3500][id] {
+            return LightLook(kelvin: kelvin, brightness: Double(percent), white: true)
+        }
         let rgb = colors[index]
         let r = Double(rgb >> 16), g = Double((rgb >> 8) & 255), b = Double(rgb & 255)
         let peak = max(r,g,b)
@@ -71,4 +75,32 @@ struct GalleryRecipe: Identifiable {
         }
         return LightScene(name: name, lamps: lamps)
     }
+}
+
+// Extra actions seen only as small icons in the action picker. These are local
+// static interpretations, separate from the sampled gallery and user scenes.
+extension GalleryRecipe {
+    static let actionExtras: [Self] = [
+        Self(22, "Orange", 85, [0xff851d]),
+        Self(23, "Sunday Morning", 75, [0xffcc80, 0xffecbb, 0xffda99]),
+        Self(25, "White", 100, [0xffffff]),
+        Self(26, "Soho", 75, [0xffeb62, 0x39e3bf, 0x329eff]),
+        Self(27, "Glowing grins", 65, [0xff6700, 0xf53417, 0xffac32]),
+        Self(28, "Pandemonium", 70, [0x7300ff, 0xff40b3, 0x7540ff]),
+        Self(29, "Energize", 100, [0xcceaff]),
+        Self(30, "Concentrate", 100, [0xedf6ff]),
+        Self(31, "Relax", 55, [0xffb657]),
+        Self(32, "Rest", 30, [0xff8b30]),
+        Self(33, "Nightlight", 1, [0xff6723]),
+        Self(34, "Natural light", 90, [0xfff4de]),
+        Self(35, "Stadium", 80, [0xcdff65, 0x38df90, 0x73c6ff]),
+        Self(36, "Nighttime", 20, [0x1831ac, 0x8844ff, 0xff533e]),
+        Self(37, "Sleepy", 20, [0xff5900, 0xff8b23, 0xa82f56]),
+        Self(38, "Baby’s breath", 75, [0xffe4dc, 0xf6fff0, 0xfff2da]),
+        Self(39, "Santorini", 85, [0x307aff, 0xfff5e2, 0x7ee0ff]),
+        Self(40, "Amber bloom", 70, [0xff791f, 0xffbb2f, 0xff5233]),
+        Self(41, "Nature’s colors", 70, [0xc7ec76, 0xffd879, 0xffab50]),
+        Self(42, "Warm embrace", 60, [0xff9842, 0xffbe64, 0xff8050]),
+        Self(43, "Among the pines", 55, [0x418e78, 0xbc73ed, 0xffac70])
+    ]
 }

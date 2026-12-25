@@ -88,9 +88,19 @@ struct PowerBatchTests {
         precondition(HueStatus.capture(level: 0, tone: xy) == nil)
         print("Power recovery and scene capture checks passed")
         let recipes = GalleryRecipe.all
-        precondition(Set(recipes.map(\.name)).count == 22)
+        precondition(Set(recipes.map(\.name)).count == 23)
         let room = [a,b,c].map { Bulb(id: $0, name: "Lamp", isOn: false, confirmed: Date()) }
-        for recipe in recipes {
+        let options = recipes + GalleryRecipe.actionExtras
+        precondition(Set(options.map(\.id)).count == options.count)
+        let arise = recipes.first { $0.name == "Arise" }!
+        precondition(arise.percent == 100 && arise.colors == [0xffdf94, 0xfff3e6, 0xffedcf])
+        var grouped = room[0]
+        grouped.room = "Bedroom"
+        let restoredLamp = try! JSONDecoder().decode(Bulb.self, from: JSONEncoder().encode(grouped))
+        precondition(restoredLamp.belongs(to: "room:Bedroom") && restoredLamp.belongs(to: "all"))
+        precondition(!restoredLamp.belongs(to: "room:Deleted") && !room[1].belongs(to: "room:Bedroom"))
+        precondition(restoredLamp.belongs(to: "lamp:" + a.uuidString) && !restoredLamp.belongs(to: "lamp:" + b.uuidString))
+        for recipe in options {
             let scene = recipe.scene(for: room)
             precondition(scene.lamps.map(\.id) == [a,b,c])
             precondition(scene.lamps.allSatisfy { $0.on && $0.brightness == Double(recipe.percent) })
@@ -100,10 +110,10 @@ struct PowerBatchTests {
             for i in recipe.colors.indices {
                 let value = recipe.scene(for: [bulb], offset: i).lamps[0].tone!
                 precondition(value == recipe.look(at: i))
-                precondition(value.tone.count == (recipe.name == "Read" ? 2 : 4))
+                precondition(value.tone.count == (value.white ? 2 : 4))
             }
         }
-        print("22 gallery scene checks passed")
+        print("23 gallery scene checks passed")
         print("Scene checks passed")
         print("Live edit checks passed")
         print("Color encoding checks passed")

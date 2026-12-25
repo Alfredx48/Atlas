@@ -64,10 +64,11 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     }
 
     @MainActor
-    func run(_ action: PowerAction, id: String = "all", looks: [UUID: LightLook] = [:], changes: LookFields = .both, prepareOnly: Bool = false, scene: LightScene? = nil, capture: Bool = false) async -> Bool {
+    func run(_ action: PowerAction, id: String = "all", looks: [UUID: LightLook] = [:], changes: LookFields = .both, prepareOnly: Bool = false, scene: LightScene? = nil, capture: Bool = false, scope: Set<UUID>? = nil) async -> Bool {
         guard !busy else { Diagnostics.log("Another operation is running"); return false }
         let plan = Dictionary((scene?.lamps ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let selected = bulbs.filter { bulb in
+            if let scope, !scope.contains(bulb.id) { return false }
             if scene != nil { return plan[bulb.id] != nil }
             return id == "all" || bulb.id.uuidString == id
         }
@@ -183,13 +184,17 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         begin(Nearby(id: bulb.id, name: bulb.name, signal: nil), power: power)
     }
 
-    func edit(_ bulb: Bulb, name: String?) {
+    func edit(_ bulb: Bulb, name: String?, room: String? = nil) {
         guard !busy, let index = bulbs.firstIndex(where: { $0.id == bulb.id }) else { return }
         var updated = bulbs
         if let name {
             let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { report("Enter a name."); return }
             updated[index].name = trimmed
+            if let room {
+                let value = room.trimmingCharacters(in: .whitespacesAndNewlines)
+                updated[index].room = value.isEmpty ? nil : value
+            }
         } else {
             workers.removeValue(forKey: bulb.id)?.releaseConnection()
             updated.remove(at: index)
@@ -198,7 +203,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
             try Bulb.save(updated)
             bulbs = updated
             WidgetStatus.update(failed: false)
-            report(name == nil ? "Removed from Light Switch." : "Name saved.")
+            report(name == nil ? "Removed from Light Switch." : "Lamp saved.")
         } catch { report("Couldn’t update saved lights.") }
     }
 
@@ -515,7 +520,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
             let previous = current.first { $0.id == target.id }
             var confirmed = Bulb(id: target.id, name: target.name, isOn: on, confirmed: Date(),
                                  look: previous?.look, confirmedBrightness: previous?.brightness,
-                                 toneOnly: previous?.toneOnly)
+                                 toneOnly: previous?.toneOnly, room: previous?.room)
             if let request {
                 if fields.contains(.tone) { confirmed.look = request }
                 if fields.contains(.level) { confirmed.confirmedBrightness = request.brightness }

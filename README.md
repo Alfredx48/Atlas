@@ -61,6 +61,12 @@ If power is unconfirmed, close Hue and retry near the lamps. The app checks the 
 
 ### Scene gallery
 
-Open **Scenes → Scene gallery** to search 22 looks from the supplied Hue recording. **Set once** applies a look to every saved bulb. Shuffle rotates the palette without changing the room until you tap Set once. **Save** opens an editable copy. Keep **Show in Scenes widget** enabled for favorites. Only saved copies appear in the widget and Run Scene shortcut.
+Open **Scenes → Scene gallery** to search 23 looks from the supplied Hue recording and Arise screenshot. **Set once** applies a look to every saved bulb. Shuffle rotates the palette without changing the room until you tap Set once. **Save** opens an editable copy. Keep **Show in Scenes widget** enabled for favorites. Only saved copies appear in the Scenes widget and Run Scene shortcut.
 
 The gallery uses video thumbnails, sampled swatches and estimated slider positions. Read uses warm white at 2700 K. Three lamps use the first, middle and last swatches. For an exact static reading from your bulbs use Capture Hue Scene.
+
+### Actions widget
+
+Add **Light Switch → Actions** (medium). Hold it and select **Edit Widget**. Choose **Where** and select up to eight **Actions** in display order. Use the reorder handles to move them. Four actions form a 2×2 grid, eight form a 4×2 grid. Try **On/Off**, **Arise** (Preset), **Sunday Morning** and **Orange**. Arise uses gold, warm white and cream at 100% with no animation. The static presets approximate the images, including extra looks estimated from small picker icons.
+
+To group bulbs, use **… → Rename or set room** on each lamp and enter the same room name. Rooms are local. Where defaults to all lights and limits every tile, including saved scenes and individual power actions. Choose **Selected location** for power actions that should follow Where. Edit unavailable tiles after removing a scene or renaming a room.

@@ -18,6 +18,7 @@ struct Home: View {
     @State private var editor: EditorTarget?
     @State private var editing: Bulb?
     @State private var name = ""
+    @State private var room = ""
     @State private var removing: Bulb?
 
     var body: some View {
@@ -57,9 +58,10 @@ struct Home: View {
                     }.padding().background(.regularMaterial)
                 }
             }
-            .alert("Rename bulb", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } }), presenting: editing) { bulb in
+            .alert("Lamp details", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } }), presenting: editing) { bulb in
                 TextField("Name", text: $name)
-                Button("Save") { hue.edit(bulb, name: name) }
+                TextField("Room (optional)", text: $room)
+                Button("Save") { hue.edit(bulb, name: name, room: room) }
                 Button("Cancel", role: .cancel) {}
             }
             .confirmationDialog("Remove from Light Switch?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { bulb in
@@ -124,7 +126,7 @@ struct Home: View {
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain).disabled(hue.busy).accessibilityHint("Adjust color and brightness")
                 Menu {
-                    Button("Rename") { name = bulb.name; editing = bulb }
+                    Button("Rename or set room") { name = bulb.name; room = bulb.room ?? ""; editing = bulb }
                     Button("Check power") { hue.control(bulb, nil) }
                     Button("Remove", role: .destructive) { removing = bulb }
                 } label: {

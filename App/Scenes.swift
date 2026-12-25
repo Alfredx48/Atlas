@@ -145,6 +145,7 @@ struct SceneEditor: View {
             try LightScene.save(next)
             scenes = next
             WidgetCenter.shared.reloadTimelines(ofKind: "LightSwitch.Scenes")
+            WidgetCenter.shared.reloadTimelines(ofKind: "LightSwitch.Actions")
             LightShortcuts.updateAppShortcutParameters()
             dismiss()
         } catch { self.error = "Couldn’t save scenes. Try again." }

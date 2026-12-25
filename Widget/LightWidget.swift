@@ -178,6 +178,7 @@ struct LightWidgets: WidgetBundle {
         LightWidget()
         ColorsWidget()
         ScenesWidget()
+        ActionsWidget()
         AllLightsControl()
     }
 }
