@@ -39,7 +39,7 @@ struct LightEditor: View {
                             Text(draft.saturation.formatted(.percent.precision(.fractionLength(0))))
                                 .font(.caption.monospacedDigit())
                         }
-                        HStack {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 44))]) {
                             ForEach(0..<8, id: \.self) { i in
                                 let h = Double(i) / 8
                                 Button {
@@ -47,7 +47,7 @@ struct LightEditor: View {
                                     else { draft.hue = h; draft.saturation = 0.9 }
                                 } label: {
                                     Circle().fill(Color(hue: h, saturation: 0.9, brightness: 1))
-                                        .frame(maxWidth: 34).padding(.vertical, 5)
+                                        .frame(width: 32, height: 32).frame(width: 44, height: 44).contentShape(Rectangle())
                                 }.accessibilityLabel(["Red","Orange","Lime","Green","Cyan","Blue","Purple","Pink"][i])
                             }
                         }
@@ -66,7 +66,7 @@ struct LightEditor: View {
                 }.padding(22)
             }
             .background(LinearGradient(colors: [draft.color.opacity(0.18), Color.clear], startPoint: .top, endPoint: .center))
-            .tint(draft.color)
+            .tint(draft.color.mix(with: .white, by: 0.45))
             .onAppear { hue.drain(id: id, prepare: true) }
             .onChange(of: draft) { old, new in
                 var fields: LookFields = []
@@ -76,7 +76,10 @@ struct LightEditor: View {
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Done") { dismiss() }.bold() }
+            .toolbar {
+                if hue.busy { Button("Stop") { hue.cancel() }.disabled(hue.stopping) }
+                Button("Done") { dismiss() }.bold().tint(Color.amber)
+            }
         }
     }
 }

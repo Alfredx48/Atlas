@@ -62,6 +62,22 @@ struct PowerBatchTests {
         let single = PowerBatch(ids: [a]) { _, _ in }
         single.ready(a) { calls.append(a) }
         precondition(calls == [a])
+        let cancelled = PowerBatch(ids: [a,b]) { _, _ in fatalError("Cancelled batch sent writes") }
+        cancelled.ready(a) { fatalError("Queued write escaped") }
+        cancelled.cancel()
+        cancelled.finished(b)
+        cancelled.ready(b) { fatalError("Late write escaped") }
+        cancelled.readyToToggle(a, isOn: true) { _ in fatalError("Late toggle escaped") }
+        for hue in [0.0, 1.0/3, 0.5, 2.0/3] {
+            let primary = LightLook(hue: hue, saturation: 1)
+            let xy = Array(primary.tone)
+            let x = Double(HueStatus.word(Array(xy.prefix(2)))!) / 65535
+            let y = Double(HueStatus.word(Array(xy.suffix(2)))!) / 65535
+            let bounded = HuePoint(x: x, y: y).bounded
+            precondition(hypot(bounded.x - x, bounded.y - y) < 0.00002)
+            precondition(primary.accepts(primary.tone, levelOnly: false))
+        }
+        print("Cancellation and gamut checks passed")
         var look = LightLook(hue: 0, saturation: 1, brightness: 100)
         precondition(look.level == Data([254]))
         precondition(look.tone.count == 4 && look.tone[1] > 170)

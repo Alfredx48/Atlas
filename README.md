@@ -43,7 +43,7 @@ Group commands prepare connections in parallel and send writes together when rea
 
 ## Color and brightness
 
-Tap a lamp name or the sliders beside it for individual adjustments. Use **Color & brightness** in All lights for the whole room. Choosing a color, dragging the wheel or adjusting a slider turns the selected bulbs on and updates them live. Brightness preserves each lamp’s color. **Done** closes the editor while the last change finishes. Displayed colors approximate the last confirmed app settings. **Check power** only refreshes on/off state.
+Tap a lamp name for individual adjustments. Use **Color** in All lights for the whole room. Choosing a color, dragging the wheel or adjusting a slider turns the selected bulbs on and updates them live. Brightness preserves each lamp’s color. **Done** closes the editor while the last change finishes. Displayed colors approximate the last confirmed app settings. Generated XY colors use the common [Gamut C triangle](https://github.com/benknight/hue-python-rgb-converter/blob/master/rgbxy/__init__.py) as an approximation. A lamp can have different limits. Captured coordinates are preserved. **Check power** only refreshes on/off state.
 
 Choose a color in **Widget layout** for a one-tap preset. If a setting fails, copy the debug log after testing a single bulb. Power, color and brightness are separate Bluetooth operations and a bulb may have applied only some of them.
 

@@ -29,13 +29,13 @@ struct Home: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     HStack {
-                        Text("Light Switch").font(.system(.largeTitle, design: .rounded, weight: .bold))
+                        Text("Light Switch").accessibilityAddTraits(.isHeader).font(.system(.largeTitle, design: .rounded, weight: .bold))
                         Spacer()
                         if !hue.bulbs.isEmpty {
                             Button { Task { await refresh() } } label: {
                                 Image(systemName: "arrow.clockwise").font(.title3)
                                     .frame(width: 44, height: 44).background(.white.opacity(0.08), in: Circle())
-                            }.disabled(hue.busy).accessibilityLabel("Refresh all lights")
+                            }.disabled(hue.busy).opacity(hue.busy ? 0.5 : 1).accessibilityLabel("Refresh all lights")
                         }
                         NavigationLink { settings } label: {
                             Image(systemName: "gearshape").font(.title3)
@@ -59,7 +59,7 @@ struct Home: View {
                         ScenesSection(hue: hue)
                         VStack(spacing: 10) {
                             HStack {
-                                Text("My lights").font(.title2.bold())
+                                Text("My lights").accessibilityAddTraits(.isHeader).font(.title2.bold())
                                 Spacer()
                                 NavigationLink { settings } label: {
                                     Image(systemName: "plus").frame(width: 44, height: 44)
@@ -103,7 +103,7 @@ struct Home: View {
                 if hue.busy { ProgressView() }
                 Text(hue.message).font(.footnote).lineLimit(4)
                 Spacer()
-                if hue.busy && !hue.running { Button("Stop") { hue.cancel() } }
+                if hue.busy { Button("Stop") { hue.cancel() }.disabled(hue.stopping) }
                 if !hue.busy {
                     Button { hue.dismissMessage() } label: {
                         Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
@@ -154,12 +154,12 @@ struct Home: View {
         let level = hue.pendingLevel
         let value = max(1, min(100, level ?? (levels.isEmpty ? 1 : mean)))
         let label = level != nil ? "Setting \(Int(value))%" :
-            (!lit ? "Off" : (levels.count != active.count ? "—" :
-                (Set(levels).count > 1 ? "Mixed" : "\(Int(mean.rounded()))%")))
+            (!lit ? "Off" : (levels.count != active.count ? "Unknown" :
+                (Set(levels.map { Int($0.rounded()) }).count > 1 ? "Mixed" : "\(Int(mean.rounded()))%")))
         return VStack(spacing: 20) {
             HStack {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("All lights").font(.system(.title, design: .rounded, weight: .bold))
+                    Text("All lights").accessibilityAddTraits(.isHeader).font(.system(.title, design: .rounded, weight: .bold))
                     HStack(spacing: 6) {
                         Circle().fill(lit ? glow : .gray).frame(width: 7, height: 7)
                         Text("\(active.count) of \(hue.bulbs.count) on").font(.subheadline.weight(.medium))
@@ -174,16 +174,19 @@ struct Home: View {
                 Spacer()
                 power("all", title: "all lights", lit: lit, color: glow, size: 68)
             }
-            HStack(spacing: 12) {
-                Image(systemName: "sun.max.fill").foregroundStyle(.white)
+            VStack(spacing: 2) {
+                HStack {
+                    Label("Brightness", systemImage: "sun.max.fill")
+                    Spacer()
+                    Text(label).monospacedDigit().contentTransition(.numericText())
+                }.font(.subheadline.weight(.semibold)).accessibilityHidden(true)
                 Slider(value: Binding(get: { value }, set: { newValue in
                     hue.editLive(id: "all", look: LightLook(brightness: newValue), changes: .level)
                 }), in: 1...100, step: 1)
                 .accessibilityValue(label)
                 .tint(.white).accessibilityLabel("All lights brightness")
                 .accessibilityHint("Turns on all lights and keeps their colors")
-                Text(label).font(.subheadline.weight(.semibold).monospacedDigit())
-                    .contentTransition(.numericText()).lineLimit(1).minimumScaleFactor(0.7)
+                .disabled(!hue.acceptsEdits)
             }
             adaptiveRow {
                 Button {
@@ -194,15 +197,15 @@ struct Home: View {
                         Circle().fill(AngularGradient(colors: [.pink,.orange,.yellow,.mint,.cyan,.purple,.pink], center: .center))
                             .frame(width: 20, height: 20)
                         Text("Color")
-                    }.padding(.horizontal, 16).frame(height: 44).background(.white.opacity(0.12), in: Capsule())
+                    }.padding(.horizontal, 16).frame(minHeight: 44).background(.white.opacity(0.12), in: Capsule())
                 }
                 if !typeSize.isAccessibilitySize { Spacer() }
                 ForEach(["On","Off"], id: \.self) { title in
                     Button(title) { Task { await hue.run(title == "On" ? .on : .off) } }
-                        .frame(minWidth: 54, minHeight: 44).background(.white.opacity(0.1), in: Capsule())
+                        .padding(.horizontal, 9).frame(minWidth: 54, minHeight: 44).background(.white.opacity(0.1), in: Capsule())
                         .accessibilityLabel("Turn all lights \(title)")
                 }
-            }.font(.subheadline.bold()).disabled(hue.busy)
+            }.font(.subheadline.bold()).disabled(hue.busy).opacity(hue.busy ? 0.5 : 1)
         }
         .padding(22)
         .background {
@@ -223,11 +226,11 @@ struct Home: View {
             Image(systemName: "power").font(.system(size: size * 0.42, weight: .semibold))
                 .foregroundStyle(lit ? Color.black : .white)
                 .frame(width: size, height: size)
-                .background(lit ? color.mix(with: .white, by: 0.36) : .white.opacity(0.09), in: Circle())
+                .background(lit ? color.mix(with: .white, by: 0.48) : .white.opacity(0.09), in: Circle())
                 .overlay(Circle().stroke(.white.opacity(0.22)))
                 .shadow(color: lit ? color.opacity(0.32) : .clear, radius: size * 0.22)
         }
-        .disabled(hue.busy)
+        .disabled(hue.busy).opacity(hue.busy ? 0.5 : 1)
         .accessibilityLabel("Toggle \(title)")
         .accessibilityValue(lit ? "On" : "Off")
     }
@@ -263,7 +266,7 @@ struct Home: View {
                     }
                     Spacer(minLength: 0)
                 }.contentShape(Rectangle())
-            }.disabled(hue.busy).accessibilityHint("Adjust color and brightness")
+            }.disabled(hue.busy).opacity(hue.busy ? 0.5 : 1).accessibilityHint("Adjust color and brightness")
             Menu {
                 Button("Turn on") { Task { await hue.run(.on, id: id) } }
                 Button("Turn off") { Task { await hue.run(.off, id: id) } }
@@ -272,7 +275,7 @@ struct Home: View {
                 Button("Remove", role: .destructive) { removing = bulb }
             } label: {
                 Image(systemName: "ellipsis").frame(width: 44, height: 44).foregroundStyle(.secondary)
-            }.disabled(hue.busy).accessibilityLabel("Manage \(title)")
+            }.disabled(hue.busy).opacity(hue.busy ? 0.5 : 1).accessibilityLabel("Manage \(title)")
             power(id, title: title, lit: bulb.isOn, color: bulb.glow, size: 44)
         }
         .padding(15).background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 23))
@@ -282,7 +285,7 @@ struct Home: View {
         Section {
             Button { hue.scan() } label: {
                 Label("Scan for bulbs", systemImage: "plus.circle")
-            }.disabled(hue.busy)
+            }.disabled(hue.busy).opacity(hue.busy ? 0.5 : 1)
             ForEach(hue.nearby) { item in
                 Button { hue.add(item) } label: {
                     HStack {

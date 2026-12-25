@@ -35,7 +35,10 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     private var readPower: Bool?
     private var readTone: LightLook?
     private var readLevel: Double?
-    private var draining = false
+    @Published private(set) var draining = false
+    @Published private(set) var stopping = false
+    private var stopGeneration = 0
+    var acceptsEdits: Bool { !stopping && (!busy || draining) }
     private var controls: LampControls?
     private var cachedPower: CBCharacteristic?
     private var idleTimer: DispatchWorkItem?
@@ -45,6 +48,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     // Keep this task alive across sheet dismissal so the final drag is delivered.
     @MainActor
     func editLive(id: String, look: LightLook, changes: LookFields) {
+        guard acceptsEdits else { return }
         if id == "all" && changes.contains(.level) { pendingLevel = look.brightness }
         edits.append(id: id, look: look, changes: changes)
         drain(id: id, prepare: false)
@@ -54,8 +58,9 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     func drain(id: String, prepare: Bool) {
         guard !draining else { return }
         draining = true
+        let generation = stopGeneration
         Task { @MainActor in
-            if prepare && edits.isEmpty && !busy {
+            if generation == stopGeneration && prepare && edits.isEmpty && !busy {
                 _ = await run(.on, id: id, prepareOnly: true)
             }
             while !edits.isEmpty {
@@ -86,6 +91,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         guard !selected.isEmpty else { report("Add a bulb or choose a saved light."); return false }
         if capture { closeWarmConnections() }
         confirmedCount = 0
+        stopping = false
         running = true
         report("Contacting \(selected.count) light(s)…")
         // Independent central connections keep an unreachable bulb from blocking the rest.
@@ -116,9 +122,12 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
                 worker.levelBatch = levels
                 let label = bulb.label(in: bulbs)
                 group.addTask { @MainActor in
+                    guard !self.stopping else { return "Stopped" }
                     let error = await worker.execute(command, bulb: bulb, label: label)
-                    if error == nil { self.unreachable.remove(bulb.id) }
-                    else { self.unreachable.insert(bulb.id) }
+                    if !self.stopping {
+                        if error == nil || worker.readPower != nil { self.unreachable.remove(bulb.id) }
+                        else { self.unreachable.insert(bulb.id) }
+                    }
                     return error
                 }
             }
@@ -131,6 +140,12 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         }
         confirmedCount = selected.count - failures.count
         running = false
+        if stopping {
+            stopping = false
+            report("Stopped. Refresh to check any changes already sent.")
+            WidgetStatus.update(failed: false)
+            return false
+        }
         if edits.isEmpty {
             report(failures.isEmpty ? (selected.count == 1 ? "Light confirmed" : "\(selected.count) lights confirmed") : failures.joined(separator: "\n"))
             if !prepareOnly {
@@ -230,7 +245,26 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
 
     func dismissMessage() { if !busy { message = "" } }
 
-    func cancel() { finish("Stopped. The last confirmed state is unchanged.") }
+    func cancel() {
+        stopGeneration += 1
+        edits = EditQueue()
+        pendingLevel = nil
+        guard running else {
+            if stage != .idle { finish("Stopped. The last confirmed state is unchanged.") }
+            return
+        }
+        stopping = true
+        // Disarm every barrier before finishing any worker, since removing one
+        // participant can otherwise release the remaining writes.
+        for worker in workers.values {
+            worker.batch?.cancel()
+            worker.toneBatch?.cancel()
+            worker.levelBatch?.cancel()
+        }
+        for worker in workers.values where worker.pendingResult != nil {
+            worker.finish("Stopped")
+        }
+    }
 
     private func begin(_ item: Nearby?, power: Bool?) {
         readPower = nil
@@ -671,6 +705,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
 
     private func sendPower(_ p: CBPeripheral, _ power: CBCharacteristic, _ on: Bool) {
         guard device === p, stage == .waiting else { return }
+        readPower = nil
         stage = .writing
         p.writeValue(Data([on ? 1 : 0]), for: power, type: .withResponse)
         DispatchQueue.main.async { [weak self] in

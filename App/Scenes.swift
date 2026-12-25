@@ -14,7 +14,7 @@ struct ScenesSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Scenes").font(.title2.bold())
+                Text("Scenes").accessibilityAddTraits(.isHeader).font(.title2.bold())
                 Spacer()
                 NavigationLink {
                     SceneGallery(hue: hue, scenes: $scenes)
@@ -22,7 +22,7 @@ struct ScenesSection: View {
                     HStack(spacing: 5) {
                         Text("Gallery")
                         Image(systemName: "chevron.right").font(.caption.bold())
-                    }.font(.subheadline.bold()).foregroundStyle(Color.amber).frame(height: 44)
+                    }.font(.subheadline.bold()).foregroundStyle(Color.amber).frame(minHeight: 44)
                 }.disabled(!error.isEmpty)
                 Menu {
                     Button {
@@ -52,10 +52,10 @@ struct ScenesSection: View {
                                     LinearGradient(colors: palette, startPoint: .topLeading, endPoint: .bottomTrailing)
                                     if scene.favorite {
                                         Image(systemName: "star.fill").font(.caption)
-                                            .shadow(radius: 4).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(14)
+                                            .padding(6).background(.black.opacity(0.65), in: Circle()).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(14)
                                     }
                                 }
-                            }.disabled(hue.busy)
+                            }.disabled(hue.busy).opacity(hue.busy ? 0.5 : 1)
                             Button { editing = scene } label: {
                                 Image(systemName: "pencil").font(.subheadline.bold())
                                     .frame(width: 30, height: 30).background(.black.opacity(0.48), in: Circle())
@@ -70,7 +70,7 @@ struct ScenesSection: View {
                             card(recipe.name, key: "preset-\(recipe.id)", palette: recipe.colors.indices.map { recipe.look(at: $0).color }) {
                                 Image("gallery\(recipe.id)").resizable().scaledToFill()
                             }
-                        }.disabled(hue.busy)
+                        }.disabled(hue.busy).opacity(hue.busy ? 0.5 : 1)
                     }
                 }.scrollTargetLayout()
             }.scrollTargetBehavior(.viewAligned).scrollClipDisabled()
@@ -222,11 +222,12 @@ private struct SceneLampEditor: View {
         VStack(alignment: .leading, spacing: 12) {
             Toggle(name, isOn: $lamp.on)
             if lamp.on {
-                HStack {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 44))]) {
                     ForEach(ColorPreset.choices) { choice in
                         Button { lamp.tone = choice.look } label: {
-                            Circle().fill(choice.look.color).frame(maxWidth: 32)
+                            Circle().fill(choice.look.color).frame(width: 32, height: 32)
                                 .overlay(Circle().stroke(.primary, lineWidth: lamp.tone?.tone == choice.look.tone ? 2 : 0))
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
                         }.buttonStyle(.plain).accessibilityLabel(choice.id)
                     }
                 }

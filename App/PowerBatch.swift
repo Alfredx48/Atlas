@@ -21,6 +21,7 @@ final class PowerBatch {
     // Resolve once at release, using only live readings from this command.
     // Even a late lamp or a lost write acknowledgement must use the same target.
     func readyToToggle(_ id: UUID, isOn: Bool, apply: @escaping (Bool) -> Void) {
+        guard !cancelled else { return }
         if released {
             let target = toggleTarget ?? !isOn
             toggleTarget = target
@@ -36,6 +37,7 @@ final class PowerBatch {
     }
 
     func ready(_ id: UUID, write: @escaping () -> Void) {
+        guard !cancelled else { return }
         guard !released else { write(); return }
         guard pending.remove(id) != nil else { return }
         writes[id] = write
@@ -46,6 +48,17 @@ final class PowerBatch {
             DispatchQueue.main.asyncAfter(deadline: .now() + maxWait, execute: timeout)
         }
     }
+
+    func cancel() {
+        timer?.cancel()
+        writes.removeAll()
+        pending.removeAll()
+        readings.removeAll()
+        released = true
+        cancelled = true
+    }
+
+    private var cancelled = false
 
     func reconnecting(_ id: UUID) {
         guard !released else { return }

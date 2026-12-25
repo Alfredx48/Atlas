@@ -27,8 +27,9 @@ struct LightLook: Codable, Equatable {
         let x = 0.664511*r + 0.154324*g + 0.162028*b
         let y = 0.283881*r + 0.668433*g + 0.047685*b
         let z = 0.000088*r + 0.072310*g + 0.986039*b
-        let scale = 65535 / (x + y + z)
-        return Data(Self.pair(Int(x * scale)) + Self.pair(Int(y * scale)))
+        let total = x + y + z
+        let point = HuePoint(x: x / total, y: y / total).bounded
+        return Data(Self.pair(Int(point.x * 65535)) + Self.pair(Int(point.y * 65535)))
     }
 
     func accepts(_ data: Data, levelOnly: Bool) -> Bool {
@@ -87,5 +88,29 @@ struct EditQueue {
         combined.merge(items[0].edit.look, changes: items[0].edit.fields)
         items[0].edit = combined
         return true
+    }
+}
+
+// Common Hue Gamut C coordinates. Only generated colors are bounded.
+// Raw coordinates captured from a physical lamp always round-trip verbatim.
+struct HuePoint {
+    let x: Double
+    let y: Double
+    static let vertices = [HuePoint(x: 0.692, y: 0.308), HuePoint(x: 0.17, y: 0.7), HuePoint(x: 0.153, y: 0.048)]
+
+    var bounded: HuePoint {
+        var best = self
+        var distance = Double.infinity
+        var outside = false
+        for i in Self.vertices.indices {
+            let a = Self.vertices[i], b = Self.vertices[(i + 1) % 3]
+            let dx = b.x - a.x, dy = b.y - a.y
+            if dx * (y - a.y) - dy * (x - a.x) < 0 { outside = true }
+            let t = max(0, min(1, ((x-a.x)*dx + (y-a.y)*dy) / (dx*dx + dy*dy)))
+            let p = HuePoint(x: a.x + t*dx, y: a.y + t*dy)
+            let d = hypot(p.x - x, p.y - y)
+            if d < distance { best = p; distance = d }
+        }
+        return outside ? best : self
     }
 }
