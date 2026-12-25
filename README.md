@@ -82,7 +82,7 @@ To group bulbs, use **… → Rename or set room** on each lamp and enter the sa
 
 ### Home
 
-Use the power symbol to toggle the group. Drag brightness to turn on all lamps at the same level while keeping each color. Tap Color for the wheel and white temperature. Tap a scene to apply it, the pencil to edit a saved scene, or Gallery to edit a preset copy. Favorites come first. Tap a lamp name to adjust it, its power symbol to toggle it, or its menu for more controls. The gear opens Settings for pairing, widget layout, Siri and diagnostics.
+Tap **Off** or **On** at the top to set every lamp to the same state. Neither side is selected when states differ or a lamp is unreachable. Drag brightness to turn on all lamps at the same level while keeping each color. Tap Color for the wheel and white temperature. Tap a scene to apply it, the pencil to edit a saved scene, or Gallery to edit a preset copy. Favorites come first. Tap a lamp name to adjust it, its power symbol to toggle it, or its menu for more controls. The gear opens Settings for pairing, widget layout, Siri and diagnostics.
 
 ### Refresh and compatibility
 

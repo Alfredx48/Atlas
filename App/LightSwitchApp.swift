@@ -187,14 +187,18 @@ struct Home: View {
         let label = level != nil ? "Setting \(Int(value))%" :
             (!lit ? "Off" : (levels.count != active.count ? "Unknown" :
                 (Set(levels.map { Int($0.rounded()) }).count > 1 ? "Mixed" : "\(Int(mean.rounded()))%")))
+        let missing = hue.bulbs.filter { hue.unreachable.contains($0.id) }.count
         return VStack(spacing: 20) {
-            HStack {
+            adaptiveRow {
                 VStack(alignment: .leading, spacing: 5) {
                     Text("All lights").accessibilityAddTraits(.isHeader).font(.system(.title, design: .rounded, weight: .bold))
                     HStack(spacing: 6) {
                         Circle().fill(lit ? glow : .gray).frame(width: 7, height: 7)
                         Text("\(active.count) of \(hue.bulbs.count) on").font(.subheadline.weight(.medium))
                     }.foregroundStyle(.white.opacity(0.8))
+                    if missing > 0 {
+                        Text("\(missing) unreachable").font(.caption.bold()).foregroundStyle(Color.amber)
+                    }
                     if let oldest = hue.bulbs.map(\.confirmed).min() {
                         HStack(spacing: 4) {
                             Text("Last known")
@@ -202,8 +206,15 @@ struct Home: View {
                         }.font(.caption).foregroundStyle(.white.opacity(0.78))
                     }
                 }
-                Spacer()
-                power("all", title: "all lights", lit: lit, color: glow, size: 68)
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                HStack(spacing: 2) {
+                    groupPower(.off, selected: missing == 0 && !lit, tint: .white)
+                    groupPower(.on, selected: missing == 0 && active.count == hue.bulbs.count, tint: glow)
+                }
+                .padding(4)
+                .background(.black.opacity(0.36), in: Capsule())
+                .overlay(Capsule().stroke(.white.opacity(0.18)))
+                .disabled(hue.busy).opacity(hue.busy ? 0.5 : 1)
             }
             VStack(spacing: 2) {
                 HStack {
@@ -219,23 +230,15 @@ struct Home: View {
                 .accessibilityHint("Turns on all lights and keeps their colors")
                 .disabled(!hue.acceptsEdits)
             }
-            adaptiveRow {
-                Button {
-                    editor = EditorTarget(id: "all", title: "All lights",
-                                          draft: active.first?.editorLook ?? hue.bulbs.first?.editorLook ?? LightLook())
-                } label: {
-                    HStack(spacing: 8) {
-                        Circle().fill(AngularGradient(colors: [.pink,.orange,.yellow,.mint,.cyan,.purple,.pink], center: .center))
-                            .frame(width: 20, height: 20)
-                        Text("Color")
-                    }.padding(.horizontal, 16).frame(minHeight: 44).background(.white.opacity(0.12), in: Capsule())
-                }
-                if !typeSize.isAccessibilitySize { Spacer() }
-                ForEach(["On","Off"], id: \.self) { title in
-                    Button(title) { Task { await hue.run(title == "On" ? .on : .off) } }
-                        .padding(.horizontal, 9).frame(minWidth: 54, minHeight: 44).background(.white.opacity(0.1), in: Capsule())
-                        .accessibilityLabel("Turn all lights \(title)")
-                }
+            Button {
+                editor = EditorTarget(id: "all", title: "All lights",
+                                      draft: active.first?.editorLook ?? hue.bulbs.first?.editorLook ?? LightLook())
+            } label: {
+                HStack(spacing: 8) {
+                    Circle().fill(AngularGradient(colors: [.pink,.orange,.yellow,.mint,.cyan,.purple,.pink], center: .center))
+                        .frame(width: 20, height: 20)
+                    Text("Color")
+                }.padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: 44).background(.white.opacity(0.12), in: Capsule())
             }.font(.subheadline.bold()).disabled(hue.busy).opacity(hue.busy ? 0.5 : 1)
         }
         .padding(22)
@@ -250,6 +253,23 @@ struct Home: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: 32))
         .overlay(RoundedRectangle(cornerRadius: 32).stroke(.white.opacity(0.13)))
+    }
+
+    private func groupPower(_ action: PowerAction, selected: Bool, tint: Color) -> some View {
+        Button {
+            Task { await hue.run(action) }
+        } label: {
+            Text(action == .on ? "On" : "Off")
+                .font(.headline.weight(selected ? .bold : .medium))
+                .padding(.horizontal, 8)
+                .frame(minWidth: 60, minHeight: 52)
+                .foregroundStyle(selected ? Color.black : Color.white)
+                .background(selected ? tint.mix(with: .white, by: 0.48) : .clear, in: Capsule())
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(action == .on ? "Turn all lights on" : "Turn all lights off")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func power(_ id: String, title: String, lit: Bool, color: Color, size: CGFloat) -> some View {
