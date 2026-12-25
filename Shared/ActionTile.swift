@@ -44,17 +44,20 @@ struct TileChoice: AppEntity {
     }
     static let recipes = GalleryRecipe.all + GalleryRecipe.actionExtras
     static func list(_ bulbs: [Bulb], _ scenes: [LightScene]) -> [Self] {
-        var choices = [Self]()
+        // Keep the primary switch and scenes ahead of repeated room and lamp controls.
+        var choices = [Self(id: "toggle", name: "On/Off", detail: "Selected location", symbol: "circle.lefthalf.filled")]
+        choices += scenes.map { Self(id: "scene:" + $0.id.uuidString, name: $0.name, detail: "Saved scene", symbol: "sparkles") }
+        choices += recipes.map { Self(id: "recipe:\($0.id)", name: $0.name, detail: "Preset", symbol: "photo") }
+        choices += ColorPreset.choices.map { Self(id: "color:" + $0.id, name: $0.id, detail: "Color", symbol: "paintpalette") }
         for location in ActionScope.list(bulbs) {
             let suffix = location.id == "all" ? "" : "|" + location.id
             let label = suffix.isEmpty ? "Selected location" : location.name
             choices.append(Self(id: "off" + suffix, name: "Off", detail: label, symbol: "circle"))
             choices.append(Self(id: "on" + suffix, name: "On", detail: label, symbol: "circle.fill"))
-            choices.append(Self(id: "toggle" + suffix, name: "On/Off", detail: label, symbol: "circle.lefthalf.filled"))
+            if !suffix.isEmpty {
+                choices.append(Self(id: "toggle" + suffix, name: "On/Off", detail: label, symbol: "circle.lefthalf.filled"))
+            }
         }
-        choices += scenes.map { Self(id: "scene:" + $0.id.uuidString, name: $0.name, detail: "Saved scene", symbol: "sparkles") }
-        choices += recipes.map { Self(id: "recipe:\($0.id)", name: $0.name, detail: "Preset", symbol: "photo") }
-        choices += ColorPreset.choices.map { Self(id: "color:" + $0.id, name: $0.id, detail: "Color", symbol: "paintpalette") }
         return choices
     }
     var power: PowerAction? { PowerAction(rawValue: String(id.prefix { $0 != "|" })) }
