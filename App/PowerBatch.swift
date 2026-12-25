@@ -5,6 +5,8 @@ import Foundation
 final class PowerBatch {
     private var pending: Set<UUID>
     private var writes: [UUID: () -> Void] = [:]
+    private var readings: [UUID: Bool] = [:]
+    private var toggleTarget: Bool?
     private var released = false
     private var timer: DispatchWorkItem?
     private let maxWait: TimeInterval
@@ -14,6 +16,23 @@ final class PowerBatch {
         pending = Set(ids)
         self.maxWait = maxWait
         self.measured = measured
+    }
+
+    // Resolve once at release, using only live readings from this command.
+    // Even a late lamp or a lost write acknowledgement must use the same target.
+    func readyToToggle(_ id: UUID, isOn: Bool, apply: @escaping (Bool) -> Void) {
+        if released {
+            let target = toggleTarget ?? !isOn
+            toggleTarget = target
+            apply(target)
+            return
+        }
+        guard pending.contains(id) else { return }
+        readings[id] = isOn
+        ready(id) { [weak self] in
+            guard let target = self?.toggleTarget else { return }
+            apply(target)
+        }
     }
 
     func ready(_ id: UUID, write: @escaping () -> Void) {
@@ -30,12 +49,14 @@ final class PowerBatch {
 
     func reconnecting(_ id: UUID) {
         guard !released else { return }
+        readings[id] = nil
         writes[id] = nil
         pending.insert(id)
     }
 
     func finished(_ id: UUID) {
         guard !released else { return }
+        readings[id] = nil
         writes[id] = nil
         pending.remove(id)
         if pending.isEmpty { release() }
@@ -45,6 +66,7 @@ final class PowerBatch {
         guard !released else { return }
         released = true
         timer?.cancel()
+        if !readings.isEmpty { toggleTarget = !readings.values.contains(true) }
         let jobs = writes
         writes.removeAll()
         guard !jobs.isEmpty else { return }

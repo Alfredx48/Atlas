@@ -461,12 +461,27 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
             else { savePower(target, on: false) }
             return
         }
-        // Resolve a toggle once from the live read. Retry the same destination if
-        // the first write succeeded but the confirmation was lost.
-        if pendingResult != nil && !warming && desired == nil { desired = !on }
+        if pendingResult != nil && !warming && desired == nil {
+            guard let batch, let control = cachedPower else { finish("Missing power command."); return }
+            enter(.waiting, "Checking lights…")
+            batch.readyToToggle(target.id, isOn: on) { [weak self] destination in
+                guard let self, self.device === p, self.stage == .waiting else { return }
+                self.desired = destination
+                if destination != on {
+                    self.sendPower(p, control, destination)
+                } else {
+                    // Keep persistence off the dispatch path for the other lamps.
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.device === p, self.stage == .waiting else { return }
+                        self.savePower(target, on: on)
+                    }
+                }
+            }
+            return
+        }
         if let desired, desired != on {
             guard stage == .reading else { fail("The bulb didn’t confirm the change."); return }
-            prepareWrite(p, power, desired)
+            prepareWrite(p, cachedPower ?? power, desired)
             return
         }
         if let request {
@@ -592,17 +607,19 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
 
     private func prepareWrite(_ p: CBPeripheral, _ power: CBCharacteristic, _ on: Bool) {
         guard let batch else { finish("Missing power command."); return }
-        let data = Data([on ? 1 : 0])
         enter(.waiting, "Ready to switch…")
         batch.ready(p.identifier) { [weak self] in
-            guard let self, self.device === p, self.stage == .waiting else { return }
-            // Keep disk I/O outside this loop. Start the response deadline on the next turn.
-            self.stage = .writing
-            p.writeValue(data, for: power, type: .withResponse)
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.device === p, self.stage == .writing else { return }
-                self.enter(.writing, on ? "Turning on…" : "Turning off…")
-            }
+            self?.sendPower(p, power, on)
+        }
+    }
+
+    private func sendPower(_ p: CBPeripheral, _ power: CBCharacteristic, _ on: Bool) {
+        guard device === p, stage == .waiting else { return }
+        stage = .writing
+        p.writeValue(Data([on ? 1 : 0]), for: power, type: .withResponse)
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.device === p, self.stage == .writing else { return }
+            self.enter(.writing, on ? "Turning on…" : "Turning off…")
         }
     }
 

@@ -94,7 +94,7 @@ extension TurnOffIntent: ForegroundContinuableIntent {}
 
 struct SwitchIntent: AppIntent {
     static var title: LocalizedStringResource = "Toggle"
-    static var description = IntentDescription("Toggle one saved bulb or all lights. Leave Light empty for all.")
+    static var description = IntentDescription("Toggle one light or leave Light empty to turn all off if any are on, otherwise all on.")
     @available(iOS 26.0, *)
     static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
     @Parameter(title: "Light") var light: LightTarget?

@@ -193,7 +193,7 @@ struct AllLightsControl: ControlWidget {
             }
         }
         .displayName("Toggle All Lights")
-        .description("Switch each saved bulb to its opposite state.")
+        .description("Turn all lights off if any are on, or turn them all on.")
     }
 }
 

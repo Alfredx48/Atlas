@@ -26,7 +26,7 @@ Push to main or use [Actions → iPhone → Run workflow](https://github.com/Alf
 
 Keep wall power on, close Hue and stand near the bulbs. Tap **Scan for bulbs**, allow Bluetooth and choose a device. Tap **Pair** if iOS asks. Use **Off** and **On** to identify it, then **… → Rename**. Repeat for other bulbs. **Remove** only clears the local record.
 
-- **All** reaches every saved bulb. **Toggle** reverses each bulb individually. The app saves only power readings confirmed by the bulb. Use **… → Check power** after another controller changes it.
+- **All** reaches every saved bulb. **Toggle** turns the group off if any responding lamp is on, otherwise it turns the group on. A late lamp follows the same decision. The app saves only power readings confirmed by the bulb. Use **… → Check power** after another controller changes it.
 - Add the Light Switch widget. Long-press a small widget and choose **Edit Widget → Light** for one bulb or All. Medium shows the first four plus All.
 - In Shortcuts, find Light Switch and choose **Turn On**, **Turn Off** or **Toggle**. Leave Light empty for all or select a bulb. Say “Siri, Light Switch glow” (on), “Light Switch blackout” (off) or “Light Switch flip” (toggle). If Siri chooses Apple Home, try “Run glow in Light Switch” or save a personal shortcut with a distinctive name like “Firefly time”. See **Siri & Shortcuts** in the app.
 - In Control Center, tap **+ → Add a Control** and search for **Toggle All Lights**.

@@ -4,6 +4,32 @@ import Foundation
 struct PowerBatchTests {
     static func main() {
         let a = UUID(), b = UUID(), c = UUID()
+        for mask in 0..<8 {
+            let toggle = PowerBatch(ids: [a, b, c]) { _, _ in }
+            var targets: [Bool] = []
+            for (index, id) in [a, b, c].enumerated() {
+                toggle.readyToToggle(id, isOn: mask & (1 << index) != 0) { targets.append($0) }
+                if index < 2 { precondition(targets.isEmpty) }
+            }
+            precondition(targets == Array(repeating: mask == 0, count: 3))
+            toggle.readyToToggle(a, isOn: mask == 0) { precondition($0 == (mask == 0)) }
+        }
+        let reconnect = PowerBatch(ids: [a,b]) { _, _ in }
+        reconnect.readyToToggle(a, isOn: true) { _ in fatalError("Stale read") }
+        reconnect.reconnecting(a)
+        reconnect.readyToToggle(b, isOn: false) { precondition($0) }
+        reconnect.readyToToggle(a, isOn: false) { precondition($0) }
+        let late = PowerBatch(ids: [a,b], maxWait: 0.01) { _, _ in }
+        var destinations: [Bool] = []
+        late.readyToToggle(a, isOn: false) { destinations.append($0) }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        late.readyToToggle(b, isOn: true) { destinations.append($0) }
+        precondition(destinations == [true, true])
+        for state in [true, false] {
+            let one = PowerBatch(ids: [a]) { _, _ in }
+            one.readyToToggle(a, isOn: state) { precondition($0 != state) }
+        }
+        print("Group toggle checks passed")
         var calls: [UUID] = []
         var sizes: [Int] = []
         let group = PowerBatch(ids: [a, b, c]) { n, _ in sizes.append(n) }
