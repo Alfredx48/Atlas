@@ -1,0 +1,102 @@
+import SwiftUI
+
+struct SceneGallery: View {
+    @ObservedObject var hue: HueController
+    @Binding var scenes: [LightScene]
+    @State private var search = ""
+    @State private var draft: LightScene?
+    @State private var offsets: [Int: Int] = [:]
+    @State private var selected: Int?
+    @State private var applying = false
+
+    private var matches: [GalleryRecipe] {
+        GalleryRecipe.all.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }
+    }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 20) {
+                Text("Try a scene on all lights or save a copy to customize it. Colors and brightness are estimated from the recording.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                ForEach(matches) { recipe in
+                    card(recipe)
+                }
+                if matches.isEmpty {
+                    ContentUnavailableView.search(text: search)
+                }
+            }.padding()
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
+        .navigationTitle("Scene gallery")
+        .searchable(text: $search, prompt: "Find a scene")
+        .sheet(item: $draft) { scene in
+            SceneEditor(draft: scene, bulbs: hue.bulbs, scenes: $scenes)
+        }
+        .safeAreaInset(edge: .bottom) {
+            if selected != nil && !hue.message.isEmpty {
+                Text(hue.message).font(.footnote).frame(maxWidth: .infinity).padding().background(.regularMaterial)
+            }
+        }
+    }
+
+    private func card(_ recipe: GalleryRecipe) -> some View {
+        let offset = offsets[recipe.id, default: 0]
+        return VStack(spacing: 0) {
+            Image("gallery\(recipe.id)")
+                .resizable().scaledToFit()
+                .overlay(LinearGradient(colors: [.clear, .black.opacity(0.78)], startPoint: .center, endPoint: .bottom))
+                .overlay(alignment: .bottomLeading) {
+                    Text(recipe.name).font(.title2.bold()).foregroundStyle(.white).padding()
+                }
+                .accessibilityLabel(recipe.name)
+            VStack(spacing: 12) {
+                HStack {
+                    HStack(spacing: -4) {
+                        ForEach(recipe.colors.indices, id: \.self) { i in
+                            Circle().fill(recipe.look(at: (i + offset) % recipe.colors.count).color)
+                                .frame(width: 27, height: 27)
+                                .overlay(Circle().stroke(.black.opacity(0.12)))
+                        }
+                    }.accessibilityHidden(true)
+                    Spacer()
+                    Label("\(recipe.percent)%", systemImage: "sun.max").font(.caption.monospacedDigit())
+                    if recipe.colors.count > 1 {
+                        Button {
+                            offsets[recipe.id] = (offset + 1) % recipe.colors.count
+                        } label: {
+                            Image(systemName: "shuffle").frame(width: 44, height: 44)
+                        }.accessibilityLabel("Rotate palette")
+                    }
+                }.frame(minHeight: 44)
+                HStack {
+                    Button {
+                        let scene = recipe.scene(for: hue.bulbs, offset: offset)
+                        selected = recipe.id
+                        applying = true
+                        Task {
+                            _ = await hue.run(.on, scene: scene)
+                            applying = false
+                        }
+                    } label: {
+                        Text(applying && selected == recipe.id ? "Setting…" : "Set once")
+                            .frame(maxWidth: .infinity)
+                    }.buttonStyle(.borderedProminent)
+                    Button {
+                        var copy = recipe.scene(for: hue.bulbs, offset: offset)
+                        var number = 2
+                        while scenes.contains(where: { $0.name.localizedCaseInsensitiveCompare(copy.name) == .orderedSame }) {
+                            copy.name = "\(recipe.name) \(number)"
+                            number += 1
+                        }
+                        draft = copy
+                    } label: {
+                        Label("Save", systemImage: "plus").frame(maxWidth: .infinity)
+                    }.buttonStyle(.bordered)
+                }.controlSize(.large)
+            }.padding([.horizontal,.bottom]).padding(.top, 4)
+                .disabled(hue.busy || applying)
+        }
+        .background(Color(uiColor: .secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+}

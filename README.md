@@ -58,3 +58,9 @@ Add the **Scenes** widget to recall favorites in saved order (4 small, 8 medium,
 Activate a scene in Hue, let the bulbs settle, then close Hue. In Light Switch tap **Capture Hue Scene**. The app reads each saved bulb over Bluetooth without switching it. Review the draft, give it a name and save. This copies a static snapshot, including off states. It cannot copy a moving effect, the Hue gallery or the original scene name. **Create scene** uses previously confirmed values instead.
 
 If power is unconfirmed, close Hue and retry near the lamps. The app checks the combined Hue status when a direct power reply is malformed. Copy the debug log if the warning persists.
+
+### Scene gallery
+
+Open **Scenes → Scene gallery** to search 22 looks from the supplied Hue recording. **Set once** applies a look to every saved bulb. Shuffle rotates the palette without changing the room until you tap Set once. **Save** opens an editable copy. Keep **Show in Scenes widget** enabled for favorites. Only saved copies appear in the widget and Run Scene shortcut.
+
+The gallery uses video thumbnails, sampled swatches and estimated slider positions. Read uses warm white at 2700 K. Three lamps use the first, middle and last swatches. For an exact static reading from your bulbs use Capture Hue Scene.

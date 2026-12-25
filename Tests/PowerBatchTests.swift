@@ -87,6 +87,23 @@ struct PowerBatchTests {
         precondition(HueStatus.capture(level: 1, tone: Data([255,255,255,255])) == nil)
         precondition(HueStatus.capture(level: 0, tone: xy) == nil)
         print("Power recovery and scene capture checks passed")
+        let recipes = GalleryRecipe.all
+        precondition(Set(recipes.map(\.name)).count == 22)
+        let room = [a,b,c].map { Bulb(id: $0, name: "Lamp", isOn: false, confirmed: Date()) }
+        for recipe in recipes {
+            let scene = recipe.scene(for: room)
+            precondition(scene.lamps.map(\.id) == [a,b,c])
+            precondition(scene.lamps.allSatisfy { $0.on && $0.brightness == Double(recipe.percent) })
+            precondition(scene.lamps[0].tone == recipe.look(at: 0))
+            precondition(scene.lamps[1].tone == recipe.look(at: recipe.colors.count / 2))
+            precondition(scene.lamps[2].tone == recipe.look(at: recipe.colors.count - 1))
+            for i in recipe.colors.indices {
+                let value = recipe.scene(for: [bulb], offset: i).lamps[0].tone!
+                precondition(value == recipe.look(at: i))
+                precondition(value.tone.count == (recipe.name == "Read" ? 2 : 4))
+            }
+        }
+        print("22 gallery scene checks passed")
         print("Scene checks passed")
         print("Live edit checks passed")
         print("Color encoding checks passed")

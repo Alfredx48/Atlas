@@ -30,6 +30,13 @@ struct ScenesSection: View {
                     }
                 }
             }
+            NavigationLink {
+                SceneGallery(hue: hue, scenes: $scenes)
+            } label: {
+                Label("Scene gallery", systemImage: "photo.stack")
+                Spacer()
+                Text("\(GalleryRecipe.all.count)").foregroundStyle(.secondary)
+            }.disabled(hue.busy || !error.isEmpty)
             Button { editing = LightScene(lamps: hue.bulbs.map(SceneLamp.init)) } label: {
                 Label("Create scene", systemImage: "sparkles")
             }.disabled(hue.busy || !error.isEmpty)
@@ -54,7 +61,7 @@ struct ScenesSection: View {
     }
 }
 
-private struct SceneEditor: View {
+struct SceneEditor: View {
     @State var draft: LightScene
     let bulbs: [Bulb]
     @Binding var scenes: [LightScene]
