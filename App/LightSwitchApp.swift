@@ -12,7 +12,8 @@ struct LightSwitchApp: App {
     }
     var body: some Scene { WindowGroup {
         Home(hue: hue).preferredColorScheme(.dark).tint(Color.amber)
-            .onChange(of: phase) { _, next in
+            .onChange(of: phase, initial: true) { _, next in
+                if next != .inactive { hue.setForeground(next == .active) }
                 if next == .active { Task { await ProStore.shared.refresh() } }
             }
     } }
