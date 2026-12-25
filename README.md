@@ -67,6 +67,6 @@ The gallery uses video thumbnails, sampled swatches and estimated slider positio
 
 ### Actions widget
 
-Add **Light Switch → Actions** (medium). Hold it and select **Edit Widget**. Choose **Where** and select up to eight **Actions** in display order. Use the reorder handles to move them. Four actions form a 2×2 grid, eight form a 4×2 grid. Try **On/Off**, **Arise** (Preset), **Sunday Morning** and **Orange**. Arise uses gold, warm white and cream at 100% with no animation. The static presets approximate the images, including extra looks estimated from small picker icons.
+Use your existing medium **Light Switch** widget or add **Light Switch → Actions** (medium). Hold it and select **Edit Widget**. Choose **Where** and select up to eight **Actions** in display order. Use the reorder handles to move them. Four actions form a 2×2 grid, five to eight use icons alone. Clear all actions on the original medium widget to restore individual lamp controls. Try **On/Off**, **Arise** (Preset), **Sunday Morning** and **Orange**. Arise uses gold, warm white and cream at 100% with no animation. The static presets approximate the images, including extra looks estimated from small picker icons.
 
 To group bulbs, use **… → Rename or set room** on each lamp and enter the same room name. Rooms are local. Where defaults to all lights and limits every tile, including saved scenes and individual power actions. Choose **Selected location** for power actions that should follow Where. Edit unavailable tiles after removing a scene or renaming a room.

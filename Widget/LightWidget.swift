@@ -3,9 +3,23 @@ import WidgetKit
 import AppIntents
 
 struct ChooseLight: WidgetConfigurationIntent {
-    static var title: LocalizedStringResource = "Small widget light"
-    static var description = IntentDescription("Choose a bulb for the small widget. Medium always shows All and up to four bulbs.")
+    static var title: LocalizedStringResource = "Light Switch"
+    static var description = IntentDescription("Choose a light on small widgets. Add actions on medium widgets or leave them empty for lamp controls.")
     @Parameter(title: "Light") var light: LightTarget?
+    @Parameter(title: "Where") var location: ActionScope?
+    @Parameter(title: "Actions", size: [.systemMedium: .init(min: 0, max: 8)])
+    var actions: [TileChoice]?
+
+    static var parameterSummary: some ParameterSummary {
+        When(widgetFamily: .equalTo, .systemSmall) {
+            Summary { \.$light }
+        } otherwise: {
+            Summary {
+                \.$location
+                \.$actions
+            }
+        }
+    }
 }
 
 struct Entry: TimelineEntry {
@@ -13,6 +27,7 @@ struct Entry: TimelineEntry {
     let bulbs: [Bulb]
     let target: LightTarget
     let failed: Bool
+    var actions: ActionsEntry? = nil
 }
 
 struct Provider: AppIntentTimelineProvider {
@@ -20,7 +35,12 @@ struct Provider: AppIntentTimelineProvider {
         Entry(bulbs: [], target: .all, failed: false)
     }
     func snapshot(for configuration: ChooseLight, in context: Context) async -> Entry {
-        Entry(bulbs: Bulb.loadAll(), target: configuration.light ?? .all, failed: WidgetStatus.failed)
+        let bulbs = Bulb.loadAll()
+        var entry = Entry(bulbs: bulbs, target: configuration.light ?? .all, failed: WidgetStatus.failed)
+        if context.family == .systemMedium, let choices = configuration.actions, !choices.isEmpty {
+            entry.actions = ActionsEntry.resolve(Array(choices.prefix(8)), scopeID: configuration.location?.id ?? "all", bulbs: bulbs)
+        }
+        return entry
     }
     func timeline(for configuration: ChooseLight, in context: Context) async -> Timeline<Entry> {
         let entry = await snapshot(for: configuration, in: context)
@@ -152,10 +172,15 @@ struct ColorsWidget: Widget {
 struct LightWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: "LightSwitch", intent: ChooseLight.self, provider: Provider()) { entry in
-            Panel(entry: entry).containerBackground(.background, for: .widget)
+            if let actions = entry.actions {
+                ActionsSurface(entry: actions)
+            } else {
+                Panel(entry: entry).padding(14).containerBackground(.background, for: .widget)
+            }
         }
+        .contentMarginsDisabled()
         .configurationDisplayName("Light Switch")
-        .description("Control all lights or choose a bulb for the small widget.")
+        .description("Small shows a light. Medium shows lamp controls or up to eight custom actions.")
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }

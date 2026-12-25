@@ -10,7 +10,7 @@ struct ChooseActions: WidgetConfigurationIntent {
     var actions: [TileChoice]?
 }
 
-private struct ActionsEntry: TimelineEntry {
+struct ActionsEntry: TimelineEntry {
     let date = Date()
     let location: ActionScope
     let choices: [TileChoice]
@@ -18,21 +18,9 @@ private struct ActionsEntry: TimelineEntry {
     let failed: Bool
 }
 
-private struct ActionsProvider: AppIntentTimelineProvider {
-    func placeholder(in context: Context) -> ActionsEntry {
-        let options = TileChoice.list([], [])
-        let tiles = ["toggle", "recipe:24", "recipe:23", "recipe:22"].compactMap { id in
-            options.first { $0.id == id }
-        }
-        return ActionsEntry(location: .all, choices: tiles, scenes: [], failed: false)
-    }
-
-    func snapshot(for configuration: ChooseActions, in context: Context) async -> ActionsEntry {
-        let chosen = Array((configuration.actions ?? []).prefix(8))
-        if context.isPreview && chosen.isEmpty { return placeholder(in: context) }
-        let bulbs = Bulb.loadAll()
+extension ActionsEntry {
+    static func resolve(_ chosen: [TileChoice], scopeID: String, bulbs: [Bulb]) -> ActionsEntry {
         let scenes = (try? LightScene.read()) ?? []
-        let scopeID = configuration.location?.id ?? "all"
         let location = ActionScope.list(bulbs).first { $0.id == scopeID }
             ?? ActionScope(id: scopeID, name: "Unavailable")
         let options = TileChoice.list(bulbs, scenes)
@@ -47,6 +35,23 @@ private struct ActionsProvider: AppIntentTimelineProvider {
             return tile
         }
         return ActionsEntry(location: location, choices: tiles, scenes: scenes, failed: WidgetStatus.failed)
+    }
+
+}
+
+private struct ActionsProvider: AppIntentTimelineProvider {
+    func placeholder(in context: Context) -> ActionsEntry {
+        let options = TileChoice.list([], [])
+        let tiles = ["toggle", "recipe:24", "recipe:23", "recipe:22"].compactMap { id in
+            options.first { $0.id == id }
+        }
+        return ActionsEntry(location: .all, choices: tiles, scenes: [], failed: false)
+    }
+
+    func snapshot(for configuration: ChooseActions, in context: Context) async -> ActionsEntry {
+        let chosen = Array((configuration.actions ?? []).prefix(8))
+        if context.isPreview && chosen.isEmpty { return placeholder(in: context) }
+        return ActionsEntry.resolve(chosen, scopeID: configuration.location?.id ?? "all", bulbs: Bulb.loadAll())
     }
 
     func timeline(for configuration: ChooseActions, in context: Context) async -> Timeline<ActionsEntry> {
@@ -64,8 +69,16 @@ private struct ActionBadge: View {
             if let recipe = choice.recipe, recipe.id == 23 || GalleryRecipe.all.contains(where: { $0.id == recipe.id }) {
                 Image("gallery\(recipe.id)").resizable().scaledToFill()
             } else if let recipe = choice.recipe {
-                LinearGradient(colors: recipe.colors.indices.map { recipe.look(at: $0).color },
+                if recipe.id == 25 {
+                    Color.white
+                } else if recipe.id == 29 || recipe.id == 30 {
+                    Color(red: 0.5, green: 0.83, blue: 0.9)
+                    Image(systemName: recipe.id == 29 ? "bolt.circle.fill" : "scope")
+                        .font(.system(size: 19)).foregroundStyle(.white)
+                } else {
+                    LinearGradient(colors: recipe.colors.indices.map { recipe.look(at: $0).color },
                                startPoint: .topLeading, endPoint: .bottomTrailing)
+                }
             } else if let saved = choice.saved(in: scenes) {
                 LinearGradient(colors: saved.lamps.map { $0.on ? ($0.tone?.color ?? .amber) : .gray },
                                startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -86,24 +99,24 @@ private struct ActionCell: View {
     let compact: Bool
     var body: some View {
         let label = choice.target == "all" ? entry.location.name : choice.detail
-        let badge = compact ? 24.0 : 32.0
-        let layout = compact ? AnyLayout(VStackLayout(spacing: 3)) : AnyLayout(HStackLayout(spacing: 8))
         Button(intent: RunTileIntent(choice, entry.location)) {
-            layout {
-                ActionBadge(choice: choice, scenes: entry.scenes).frame(width: badge, height: badge)
-                VStack(alignment: compact ? .center : .leading, spacing: compact ? 1 : 5) {
-                    Text(choice.name).font(.system(size: compact ? 12 : 14, weight: .semibold))
-                        .foregroundStyle(.white)
-                    Text(choice.symbol == "questionmark" ? "Edit widget" : label)
-                        .font(.system(size: compact ? 10 : 13)).foregroundStyle(.white.opacity(0.57))
+            HStack(spacing: 8) {
+                ActionBadge(choice: choice, scenes: entry.scenes).frame(width: 32, height: 32)
+                if !compact {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(choice.name).font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(.white)
+                        Text(choice.symbol == "questionmark" ? "Edit widget" : label)
+                            .font(.system(size: 13)).foregroundStyle(.white.opacity(0.57))
+                    }
+                    .lineLimit(1).minimumScaleFactor(0.72)
                 }
-                .lineLimit(1).minimumScaleFactor(0.72)
             }
             .padding(.horizontal, compact ? 3 : 8)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: compact ? .center : .leading)
             .background(LinearGradient(colors: [Color(white: 0.15), Color(white: 0.12)],
                                        startPoint: .top, endPoint: .bottom),
-                        in: RoundedRectangle(cornerRadius: compact ? 12 : 16, style: .continuous))
+                        in: RoundedRectangle(cornerRadius: compact ? 18 : 16, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -112,7 +125,7 @@ private struct ActionCell: View {
     }
 }
 
-private struct ActionGrid: View {
+struct ActionGrid: View {
     let entry: ActionsEntry
     var body: some View {
         let count = entry.choices.count
@@ -142,15 +155,22 @@ private struct ActionGrid: View {
     }
 }
 
+struct ActionsSurface: View {
+    let entry: ActionsEntry
+    var body: some View {
+        ActionGrid(entry: entry)
+            .padding(7)
+            .containerBackground(for: .widget) {
+                LinearGradient(colors: [Color(white: 0.12), Color(white: 0.075)],
+                               startPoint: .top, endPoint: .bottom)
+            }
+    }
+}
+
 struct ActionsWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: "LightSwitch.Actions", intent: ChooseActions.self, provider: ActionsProvider()) { entry in
-            ActionGrid(entry: entry)
-                .padding(7)
-                .containerBackground(for: .widget) {
-                    LinearGradient(colors: [Color(white: 0.12), Color(white: 0.075)],
-                                   startPoint: .top, endPoint: .bottom)
-                }
+            ActionsSurface(entry: entry)
         }
         .contentMarginsDisabled()
         .configurationDisplayName("Actions")
