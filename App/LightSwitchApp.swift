@@ -25,6 +25,7 @@ struct Home: View {
         let title: String
         let draft: LightLook
     }
+    @State private var pendingPower: PowerAction?
     @State private var showPro = false
     @ObservedObject private var store = ProStore.shared
     @State private var editor: EditorTarget?
@@ -213,8 +214,9 @@ struct Home: View {
                 }
                 .padding(4)
                 .background(.black.opacity(0.36), in: Capsule())
-                .overlay(Capsule().stroke(.white.opacity(0.18)))
-                .disabled(hue.busy).opacity(hue.busy ? 0.5 : 1)
+                .overlay(Capsule().stroke(.white.opacity(0.18)).allowsHitTesting(false))
+                .disabled(hue.busy || pendingPower != nil)
+                .opacity(hue.busy && pendingPower == nil ? 0.5 : 1)
             }
             VStack(spacing: 2) {
                 HStack {
@@ -252,15 +254,28 @@ struct Home: View {
             }.animation(reduceMotion ? nil : .easeOut(duration: 0.35), value: active.map(\.glow))
         }
         .clipShape(RoundedRectangle(cornerRadius: 32))
-        .overlay(RoundedRectangle(cornerRadius: 32).stroke(.white.opacity(0.13)))
+        .overlay(RoundedRectangle(cornerRadius: 32).stroke(.white.opacity(0.13)).allowsHitTesting(false))
     }
 
     private func groupPower(_ action: PowerAction, selected: Bool, tint: Color) -> some View {
         Button {
-            Task { await hue.run(action) }
+            guard pendingPower == nil else { return }
+            pendingPower = action
+            Diagnostics.log("Home: all lights \(action.rawValue) tapped")
+            Task { @MainActor in
+                defer { pendingPower = nil }
+                let success = await hue.run(action, id: "all")
+                Diagnostics.log("Home: all lights \(action.rawValue) confirmed=\(success)")
+            }
         } label: {
             Text(action == .on ? "On" : "Off")
                 .font(.headline.weight(selected ? .bold : .medium))
+                .opacity(pendingPower == action ? 0 : 1)
+                .overlay {
+                    if pendingPower == action {
+                        ProgressView().tint(selected ? Color.black : Color.white)
+                    }
+                }
                 .padding(.horizontal, 8)
                 .frame(minWidth: 60, minHeight: 52)
                 .foregroundStyle(selected ? Color.black : Color.white)
