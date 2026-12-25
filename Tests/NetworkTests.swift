@@ -1,6 +1,12 @@
 import Foundation
 
 func testNetworkLights() throws {
+    for host in ["100.64.0.1", "100.100.42.0", "100.127.255.255"] {
+        precondition(NetworkLight.tailscaleAddress(host) && !NetworkLight.privateAddress(host))
+    }
+    for host in ["100.63.255.255", "100.128.0.1", "100.064.1.1", "100.64.1.1:80", "192.168.0.1", "100.64..1.2"] {
+        precondition(!NetworkLight.tailscaleAddress(host))
+    }
     let wiz = NetworkLight(kind: .wiz, host: "192.168.1.23", entity: "")
     let home = NetworkLight(kind: .home, host: "https://ha.example", entity: "light.desk")
     precondition(home.valid && wiz.valid)

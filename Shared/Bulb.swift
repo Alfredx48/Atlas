@@ -94,6 +94,13 @@ struct NetworkLight: Codable, Equatable {
         return Self.privateAddress(host)
     }
 
+    // Only the desktop transport accepts Tailscale IPv4 addresses.
+    static func tailscaleAddress(_ host: String) -> Bool {
+        let parts = host.split(separator: ".").compactMap { UInt8($0) }
+        return parts.count == 4 && parts.map { String($0) }.joined(separator: ".") == host &&
+            parts[0] == 100 && (64...127).contains(parts[1])
+    }
+
     static func privateAddress(_ host: String) -> Bool {
         let parts = host.split(separator: ".").compactMap { UInt8($0) }
         guard parts.count == 4, parts.map({ String($0) }).joined(separator: ".") == host,

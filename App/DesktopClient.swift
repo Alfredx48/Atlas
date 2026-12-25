@@ -63,7 +63,7 @@ enum DesktopClient {
     }
 
     static func send(_ request: DesktopRequest, host: String, key: Data) async throws -> DesktopState {
-        guard NetworkLight.privateAddress(host), key.count == 16 else { throw LinkError.address }
+        guard NetworkLight.privateAddress(host) || NetworkLight.tailscaleAddress(host), key.count == 16 else { throw LinkError.address }
         let connection = NWConnection(host: NWEndpoint.Host(host), port: 47821, using: .tcp)
         let queue = DispatchQueue(label: "Glowharp.Desktop")
         connection.start(queue: queue)
@@ -97,7 +97,7 @@ enum DesktopClient {
         }
         timeout.cancel()
         let replyTimeout = DispatchWorkItem { connection.cancel() }
-        queue.asyncAfter(deadline: .now() + 48, execute: replyTimeout)
+        queue.asyncAfter(deadline: .now() + (request.action == "list" ? 8 : 48), execute: replyTimeout)
         defer { replyTimeout.cancel() }
         let header = try await receive(4)
         let size = header.reduce(0) { $0 * 256 + Int($1) }
