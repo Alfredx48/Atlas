@@ -26,7 +26,8 @@ sealed class HueBle : IDisposable
     static Guid Hue(string part) => new($"932c32bd-{part}-47a2-835a-a8d455b859dd");
 
     static readonly TimeSpan ScanTime = TimeSpan.FromSeconds(12), AttemptTime = TimeSpan.FromSeconds(10),
-        PairTime = TimeSpan.FromSeconds(60), WarmTime = TimeSpan.FromSeconds(20);
+        PairTime = TimeSpan.FromSeconds(60), WarmTime = TimeSpan.FromSeconds(60),
+        BackgroundWarmTime = TimeSpan.FromSeconds(20), PrewarmRetryTime = TimeSpan.FromSeconds(30);
     static readonly int[] SettleDelays = [60, 120, 240];
 
     const string RangeHint = "Check wall power, move closer and close Hue. Another app may be using the bulb.";
@@ -38,13 +39,65 @@ sealed class HueBle : IDisposable
     readonly CancellationTokenSource shutdown = new();
     readonly Dictionary<ulong, Link> warm = new();
     readonly Dictionary<ulong, CancellationTokenSource> running = new();
+    readonly Dictionary<ulong, Warmup> warming = new(); // Unfinished and not yet adopted by a command.
+    readonly Dictionary<ulong, long> prewarmAfter = new(); // Tick count before which a failed bulb is left alone.
+    int prewarmPauses;
+    bool foreground; // The user is at the window: set by Prewarm, cleared by CancelPrewarm.
     readonly ConcurrentDictionary<ulong, BluetoothAddressType> addressTypes = new();
 
     public HueBle(Action<string> log) => this.log = log;
 
+    // Opens links to paired bulbs in the background so that the next command is fast.
+    // Never writes or prompts, and failures are only logged. Cheap enough to call on hover.
+    public void Prewarm(IEnumerable<ulong> addresses)
+    {
+        var targets = addresses.Distinct().ToArray();
+        lock (gate)
+        {
+            if (shutdown.IsCancellationRequested || prewarmPauses > 0) return;
+            foreground = true;
+            foreach (var address in targets)
+            {
+                if (warm.TryGetValue(address, out var link))
+                {
+                    if (link.Device.ConnectionStatus == BluetoothConnectionStatus.Connected)
+                    {
+                        link.Expiry?.Change(WarmTime, Timeout.InfiniteTimeSpan);
+                        continue;
+                    }
+                    warm.Remove(address);
+                    link.Dispose();
+                }
+                // Commands get the radio to themselves: no new warmups while any is running.
+                if (running.Count > 0 || warming.ContainsKey(address)
+                    || Environment.TickCount64 < prewarmAfter.GetValueOrDefault(address)) continue;
+                var warmup = new Warmup();
+                warming[address] = warmup;
+                warmup.Opened = Task.Run(() => WarmAsync(address, warmup));
+            }
+        }
+    }
+
+    // Stops warmups and releases links that no command has used. Commands, and warmups
+    // they have adopted, continue. Recently used links close after BackgroundWarmTime.
+    public void CancelPrewarm()
+    {
+        lock (gate)
+        {
+            foreground = false;
+            CancelWarmups();
+            foreach (var (address, link) in warm.ToArray())
+            {
+                if (link.Used) link.Expiry?.Change(BackgroundWarmTime, Timeout.InfiniteTimeSpan);
+                else if (warm.Remove(address)) link.Dispose();
+            }
+        }
+    }
+
     // Includes bulbs already saved in the app if they are advertising.
     public async Task<Dictionary<ulong, string>> ScanAsync(CancellationToken ct)
     {
+        using var pause = PausePrewarm(); // Connected bulbs may not advertise.
         using var scope = CancellationTokenSource.CreateLinkedTokenSource(ct, shutdown.Token);
         await CheckRadioAsync(scope.Token);
         var hue = new HashSet<ulong>();
@@ -83,6 +136,7 @@ sealed class HueBle : IDisposable
     // The only path that can show a Windows pairing prompt. The prompt is never retried.
     public async Task PairAsync(ulong address, CancellationToken ct)
     {
+        using var pause = PausePrewarm();
         using var scope = CancellationTokenSource.CreateLinkedTokenSource(ct, shutdown.Token);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(scope.Token);
         limit.CancelAfter(PairTime);
@@ -142,7 +196,9 @@ sealed class HueBle : IDisposable
         lock (gate)
         {
             if (running.TryGetValue(address, out var active)) active.Cancel();
+            if (warming.Remove(address, out var warmup)) warmup.Stop.Cancel();
             if (warm.Remove(address, out var link)) link.Dispose();
+            prewarmAfter.Remove(address);
         }
     }
 
@@ -151,6 +207,7 @@ sealed class HueBle : IDisposable
         lock (gate)
         {
             shutdown.Cancel(); // Left undisposed: operations may still be unwinding.
+            CancelWarmups();
             foreach (var link in warm.Values) link.Dispose();
             warm.Clear();
         }
@@ -169,8 +226,9 @@ sealed class HueBle : IDisposable
                 Link? link = null;
                 try
                 {
-                    link = TakeWarm(address) ?? await OpenAsync(address, limit.Token);
+                    link = TakeWarm(address) ?? await AdoptAsync(address, limit.Token) ?? await OpenAsync(address, limit.Token);
                     await work(link, limit.Token);
+                    link.Used = true;
                     KeepWarm(address, link, op.Token);
                     link = null;
                     return;
@@ -196,6 +254,55 @@ sealed class HueBle : IDisposable
         }
     }
 
+    async Task<Link?> WarmAsync(ulong address, Warmup warmup)
+    {
+        Link? link = null;
+        try { link = await OpenAsync(address, warmup.Stop.Token); }
+        catch (Exception e) { log($"BLE prewarm {Tag(address)}: {e.GetType().Name} {e.Message}"); }
+        lock (gate)
+        {
+            if (warmup.Adopted) return link; // The command owns it now. Null makes it open its own.
+            if (warming.GetValueOrDefault(address) != warmup) { link?.Dispose(); return null; } // Canceled.
+            warming.Remove(address);
+            if (link is not null) KeepWarm(address, link, shutdown.Token);
+            else prewarmAfter[address] = Environment.TickCount64 + (long)PrewarmRetryTime.TotalMilliseconds;
+            return null;
+        }
+    }
+
+    // Takes over an unfinished warmup, so that a bulb never gets two connection attempts at once.
+    async Task<Link?> AdoptAsync(ulong address, CancellationToken ct)
+    {
+        Warmup? warmup;
+        lock (gate)
+        {
+            if (!warming.Remove(address, out warmup)) return TakeWarm(address); // May have finished since the first lookup.
+            warmup.Adopted = true;
+            warmup.Stop.CancelAfter(Timeout.InfiniteTimeSpan); // The command's own limit applies instead.
+        }
+        log($"BLE {Tag(address)} joined prewarm");
+        using var stop = ct.Register(warmup.Stop.Cancel);
+        return await warmup.Opened;
+    }
+
+    // Call with the gate held. Canceling can finish a warmup inline, so empty the list first.
+    void CancelWarmups()
+    {
+        var stopping = warming.Values.ToArray();
+        warming.Clear();
+        foreach (var warmup in stopping) warmup.Stop.Cancel();
+    }
+
+    IDisposable PausePrewarm()
+    {
+        lock (gate)
+        {
+            prewarmPauses++;
+            CancelPrewarm();
+        }
+        return new Resume(this);
+    }
+
     // An operation owns its link: warm links are taken out while in use.
     Link? TakeWarm(ulong address)
     {
@@ -216,6 +323,7 @@ sealed class HueBle : IDisposable
         {
             if (op.IsCancellationRequested) { link.Dispose(); return; }
             warm[address] = link;
+            prewarmAfter.Remove(address);
             // Release idle bulbs so that Hue and the iPhone app can connect.
             link.Expiry = new System.Threading.Timer(_ =>
             {
@@ -225,7 +333,7 @@ sealed class HueBle : IDisposable
                     warm.Remove(address);
                     link.Dispose();
                 }
-            }, null, WarmTime, Timeout.InfiniteTimeSpan);
+            }, null, foreground ? WarmTime : BackgroundWarmTime, Timeout.InfiniteTimeSpan);
         }
     }
 
@@ -390,7 +498,22 @@ sealed class HueBle : IDisposable
     }
 
     // WaitAsync keeps the limit even if a Windows call is slow to cancel.
-    static Task<T> Bounded<T>(IAsyncOperation<T> operation, CancellationToken ct) => operation.AsTask(ct).WaitAsync(ct);
+    // A result that arrives after that is released, or it could hold the connection open.
+    static async Task<T> Bounded<T>(IAsyncOperation<T> operation, CancellationToken ct)
+    {
+        var task = operation.AsTask(ct);
+        try { return await task.WaitAsync(ct); }
+        catch (OperationCanceledException)
+        {
+            _ = task.ContinueWith(late =>
+            {
+                if (late.Result is GattDeviceServicesResult { Services: { } services })
+                    foreach (var service in services) service.Dispose();
+                else (late.Result as IDisposable)?.Dispose();
+            }, CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
+            throw;
+        }
+    }
 
     static bool IsBluetooth(Exception e) => e is HueException or OperationCanceledException or COMException
         or InvalidOperationException or UnauthorizedAccessException;
@@ -421,12 +544,26 @@ sealed class HueBle : IDisposable
 
     static string Tag(ulong address) => $"{address & 0xFFFF:X4}";
 
+    sealed class Warmup
+    {
+        // Left undisposed: a command may still cancel it after it finishes.
+        public CancellationTokenSource Stop { get; } = new(AttemptTime);
+        public Task<Link?> Opened = null!;
+        public bool Adopted;
+    }
+
+    sealed class Resume(HueBle owner) : IDisposable
+    {
+        public void Dispose() { lock (owner.gate) owner.prewarmPauses--; }
+    }
+
     sealed class Link(BluetoothLEDevice device) : IDisposable
     {
         public BluetoothLEDevice Device { get; } = device;
         public GattSession? Session;
         public GattDeviceService? Service;
         public System.Threading.Timer? Expiry;
+        public bool Used; // A command has succeeded on it.
         public Dictionary<Guid, GattCharacteristic> Controls { get; } = new();
 
         public bool Can(Guid id, bool write = false) => Controls.TryGetValue(id, out var item)

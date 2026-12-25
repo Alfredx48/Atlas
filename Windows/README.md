@@ -5,10 +5,12 @@ This private desktop build runs on x64 Windows 11 with Bluetooth LE. It uses Win
 ## First connection
 
 1. Power the lights at the wall. Stay near them. Close Hue and let any active phone connection idle for at least 20 seconds.
-2. Open Glowharp. Choose **Scan for bulbs** and wait 12 seconds. Select a result under **My lights**. Confirm Windows pairing only for your own lamp. Add one lamp first and check **Turn off**, then **Turn on**.
+2. Open Glowharp. Choose **Scan for bulbs** and wait 12 seconds. On the iPhone in Hue, use **Settings → Voice assistants → Amazon Alexa or Google Home → Make discoverable** for each new controller. Select a result under **My lights**. Confirm Windows pairing only for your own lamp. Add one lamp first and check **Turn off**, then **Turn on**.
 3. Add more lamps and use **Edit** to name them. Selecting a lamp name targets it for color, brightness, refresh and scene changes. Choose **All lights** to return to group control.
 
 ## Everyday use
+
+- Glowharp prepares paired bulbs when activated and reuses connections for up to 60 idle seconds. Minimize it to release unused links before switching devices.
 
 - The power button names the command. Mixed groups show both commands. The slider and colors apply immediately. All state labels reflect last confirmed readings. Refresh after using another controller.
 - **Save current** saves the last confirmed settings for the selection. Refresh first to capture external changes. Reuse a name to replace a scene or right-click a saved scene to delete it.

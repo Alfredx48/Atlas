@@ -71,19 +71,38 @@ public partial class MainWindow : Window
                 Send("Color",new(true,Tone:Palette.FromHex($"#{dlg.Color.ToArgb() & 0xffffff:X6}")),true);
         }));
         foreach (int k in new[]{2200,2700,4000,6500})
-            Colors.Children.Add(Btn($"{k} K",()=>Send("White",new(true,Tone:Palette.White(k)),true)));
+        {
+            var tone=Palette.White(k);
+            var preset=Btn($"{k} K",()=>Send("White",new(true,Tone:tone),true));
+            preset.Background=Ink(Palette.ToHex(tone));
+            preset.Foreground=Brushes.Black;
+            preset.Padding=new Thickness(8,8,8,8);
+            Colors.Children.Add(preset);
+        }
         Draw(); DrawGallery();
         Say(data.Lamps.Count==0 ? "Switch on the wall power, then scan for Bluetooth Hue bulbs." : "Showing last known readings. Refresh to check the bulbs.");
         if (test) return;
+        Application.Current.Activated += (_,_)=>PrepareLights();
+        MouseEnter += (_,_)=>{ if (IsActive) PrepareLights(); };
+        Hero.MouseEnter += (_,_)=>{ if (IsActive) PrepareLights(); };
+        StateChanged += (_,_)=>{ if (WindowState==WindowState.Minimized) ble.CancelPrewarm(); };
+        Application.Current.Deactivated += (_,_)=>ble.CancelPrewarm();
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Open Glowharp",null,(_,_)=>Restore());
         menu.Items.Add("All on",null,(_,_)=>All(true));
         menu.Items.Add("All off",null,(_,_)=>All(false));
         menu.Items.Add("Quit",null,(_,_)=>{exiting=true;Close();});
         tray = new Forms.NotifyIcon { Text="Glowharp",Icon=System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!),ContextMenuStrip=menu,Visible=true };
+        menu.Opened += (_,_)=>PrepareLights();
         tray.Click += (_,e)=>{ if (e is Forms.MouseEventArgs {Button:Forms.MouseButtons.Left}) Restore(); };
-        Closing += (_,e)=>{ if (!exiting) {e.Cancel=true; Hide();} };
+        Closing += (_,e)=>{ if (!exiting) {e.Cancel=true; ble.CancelPrewarm(); Hide();} };
         Closed += (_,_)=>{ Cancel(); tray.Dispose(); ble.Dispose(); };
+    }
+
+    void PrepareLights()
+    {
+        if (!exiting && operation==null && data.Lamps.Count>0)
+            ble.Prewarm(data.Lamps.Select(l=>l.Address).ToArray());
     }
 
     void Restore() { Show(); WindowState=WindowState.Normal; Activate(); }
@@ -241,6 +260,7 @@ public partial class MainWindow : Window
     async Task Pair(ulong? address)
     {
         if(operation!=null) return;
+        ble.CancelPrewarm();
         pairing=true;
         var ct=Begin();
         try
@@ -250,7 +270,7 @@ public partial class MainWindow : Window
                 Say("Scanning nearby Bluetooth lights…");
                 found.Clear(); Draw();
                 foreach(var p in await ble.ScanAsync(ct)) found[p.Key]=p.Value;
-                Say(found.Keys.Any(k=>data.Lamps.All(l=>l.Address!=k))?"Choose a bulb under My lights to pair.":"No new bulbs found. Close Hue on your phone and move closer.");
+                Say(found.Keys.Any(k=>data.Lamps.All(l=>l.Address!=k))?"In Hue, open Settings → Voice assistants → Alexa or Google Home → Make discoverable. Then choose a bulb here.":"No new bulbs found. Close Hue on your phone and move closer.");
                 return;
             }
             Say("Accept the Windows pairing prompt for your bulb.");
@@ -330,6 +350,8 @@ public partial class MainWindow : Window
         Require(Gallery.Children.Count==44 && Directory.GetFiles(Path.Combine(AppContext.BaseDirectory,"Art"),"*.jpg",SearchOption.AllDirectories).Length==24);
         foreach(var r in Palette.Recipes)
             for(int i=0;i<3;i++)Require(Palette.ToHex(r.Tone(i,3)).StartsWith('#'));
+        var whites=Colors.Children.OfType<Button>().Where(b=>b.Content is string t && t.EndsWith(" K")).ToArray();
+        Require(whites.Length==4 && whites.Select(b=>b.Background.ToString()).Distinct().Count()==4);
         Require(Palette.White(2700).SequenceEqual(new byte[]{114,1}));
         data.Lamps.Add(new Lamp {Address=1,Name="A",Power=true,Level=90});
         data.Lamps.Add(new Lamp {Address=2,Name="B",Power=false});
