@@ -39,7 +39,7 @@ private func applyPower(_ action: PowerAction, target: LightTarget?) async throw
     #if WIDGET_EXTENSION
     Diagnostics.log("Intent ran in widget extension. Bluetooth skipped.")
     WidgetStatus.update(failed: true)
-    throw SwitchFailure(errorDescription: "Open Light Switch and try again.")
+    throw SwitchFailure(errorDescription: "Open Glowharp and try again.")
     #else
     let state = UIApplication.shared.applicationState
     let mode = state == .background ? "background" : (state == .active ? "active" : "inactive")

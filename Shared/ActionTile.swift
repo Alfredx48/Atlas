@@ -2,6 +2,7 @@ import AppIntents
 import Foundation
 import SwiftUI
 import ImageIO
+import WidgetKit
 
 struct ActionScope: AppEntity {
     static var typeDisplayRepresentation: TypeDisplayRepresentation = "Room or light"
@@ -44,9 +45,10 @@ struct TileChoice: AppEntity {
         return .init(title: "\(name)", subtitle: "\(detail)", image: image)
     }
     static let recipes = GalleryRecipe.all + GalleryRecipe.actionExtras
+    static let toggle = Self(id: "toggle", name: "On/Off", detail: "Selected location", symbol: "circle.lefthalf.filled")
     static func list(_ bulbs: [Bulb], _ scenes: [LightScene]) -> [Self] {
         // Keep the primary switch and scenes ahead of repeated room and lamp controls.
-        var choices = [Self(id: "toggle", name: "On/Off", detail: "Selected location", symbol: "circle.lefthalf.filled")]
+        var choices = [toggle]
         choices += scenes.map { scene in
             Self(id: "scene:" + scene.id.uuidString, name: scene.name, detail: "Saved scene", symbol: "sparkles",
                  swatches: scene.lamps.prefix(8).map { $0.on ? ($0.tone?.swatchRGB ?? 0xffc264) : 0x494953 })
@@ -104,17 +106,32 @@ struct RunTileIntent: AppIntent {
     static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
     @Parameter(title: "Action") var actionID: String
     @Parameter(title: "Location") var scopeID: String
+    @Parameter(title: "Size") var size: Int?
     init() {}
-    init(_ action: TileChoice, _ location: ActionScope) {
+    init(_ action: TileChoice, _ location: ActionScope, size: LayoutSize? = nil) {
         actionID = action.id
         scopeID = location.id
+        self.size = size?.rawValue
     }
     @MainActor
     func perform() async throws -> some IntentResult {
         #if WIDGET_EXTENSION
+        if let size, let layout = LayoutSize(rawValue: size), layout.requiresPro, !ProAccess.isPro {
+            Diagnostics.log("Actions widget requires Pro for size \(layout.rawValue)")
+            WidgetCenter.shared.reloadTimelines(ofKind: "LightSwitch")
+            return .result()
+        }
         Diagnostics.log("Actions widget invoked in extension, Bluetooth unavailable")
         WidgetStatus.update(failed: true)
         #else
+        if let size, let layout = LayoutSize(rawValue: size), layout.requiresPro {
+            await ProStore.shared.refresh()
+            guard ProStore.shared.isPro else {
+                Diagnostics.log("Actions widget requires Pro for size \(layout.rawValue)")
+                WidgetCenter.shared.reloadTimelines(ofKind: "LightSwitch")
+                throw SwitchFailure(errorDescription: "Unlock Glowharp Pro to use Medium and Large widgets.")
+            }
+        }
         let hue = HueController.shared
         guard !hue.busy else { throw SwitchFailure(errorDescription: "Lights are busy. Try again.") }
         let scenes = (try? LightScene.read()) ?? []
@@ -230,6 +247,8 @@ extension TileChoice {
 
 enum LayoutSize: Int, CaseIterable {
     case small = 4, medium = 8, large = 16
+
+    var requiresPro: Bool { self != .small }
 
     var defaults: [String] {
         Array(["toggle", "recipe:24", "recipe:23", "recipe:22", "recipe:26", "recipe:25",

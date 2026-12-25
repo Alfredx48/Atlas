@@ -181,7 +181,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     private let powerID = CBUUID(string: "932c32bd-0002-47a2-835a-a8d455b859dd")
     private let rangeHint = "Check wall power, move closer and close Hue. Another app may be using the bulb."
     private let pairingHint = "Pairing was declined or unavailable. Stay close, try again and tap Pair if asked."
-    private let denied = "Bluetooth access denied. Allow Light Switch in Settings → Privacy & Security → Bluetooth."
+    private let denied = "Bluetooth access denied. Allow Glowharp in Settings → Privacy & Security → Bluetooth."
 
     enum Stage { case idle, starting, scanning, connecting, services, characteristic, reading, waiting, writing, verifying, settingWrite, settingRead, snapshot, retry }
     @Published private(set) var stage: Stage = .idle
@@ -239,7 +239,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
             try Bulb.save(updated)
             bulbs = updated
             WidgetStatus.update(failed: false)
-            report(name == nil ? "Removed from Light Switch." : "Lamp saved.")
+            report(name == nil ? "Removed from Glowharp." : "Lamp saved.")
         } catch { report("Couldn’t update saved lights.") }
     }
 
@@ -407,7 +407,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         guard let central else { return }
         if let target {
             guard let peripheral = central.retrievePeripherals(withIdentifiers: [target.id]).first else {
-                finish("iOS no longer recognizes this bulb. Remove it from Light Switch and scan again.")
+                finish("iOS no longer recognizes this bulb. Remove it from Glowharp and scan again.")
                 return
             }
             device = peripheral

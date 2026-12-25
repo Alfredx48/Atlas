@@ -30,16 +30,16 @@ struct SiriGuide: View {
     var body: some View {
         List {
             Section("Say one of these to Siri") {
-                command("Light Switch glow", "Turn all bulbs on")
-                command("Light Switch blackout", "Turn all bulbs off")
-                command("Light Switch flip", "Reverse each bulb’s current state")
+                command("Glowharp glow", "Turn all bulbs on")
+                command("Glowharp blackout", "Turn all bulbs off")
+                command("Glowharp flip", "Turn the group off if any light is on, otherwise turn it on")
             }
             Section("Saved scenes") {
-                Text("For a scene named Sunset, try “Siri, Light Switch scene Sunset”. You can also pick Run Scene in Shortcuts.")
+                Text("For a scene named Sunset, try “Siri, Glowharp scene Sunset”. You can also pick Run Scene in Shortcuts.")
             }
             Section("If Siri opens Apple Home") {
-                Text("Try “Run glow in Light Switch”. If Siri still chooses Home, give the action a personal shortcut name.")
-                Text("In Shortcuts, tap + and search for Light Switch. Choose Turn On, Turn Off or Toggle. Select a bulb or leave Light empty for all.")
+                Text("Try “Run glow in Glowharp”. If Siri still chooses Home, give the action a personal shortcut name.")
+                Text("In Shortcuts, tap + and search for Glowharp. Choose Turn On, Turn Off or Toggle. Select a bulb or leave Light empty for all.")
                 Text("Rename the shortcut to something distinct, like “Firefly time”. Save it, run it once, then say “Siri, Firefly time”.")
                 ShortcutsLink()
             }

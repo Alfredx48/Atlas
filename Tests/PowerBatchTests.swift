@@ -158,13 +158,22 @@ struct PowerBatchTests {
         precondition(HueStatus.capture(level: 1, tone: Data([255,255,255,255])) == nil)
         precondition(HueStatus.capture(level: 0, tone: xy) == nil)
         print("Power recovery and scene capture checks passed")
+        precondition(ProAccess.canSave(count: 2, existing: false, isPro: false))
+        precondition(!ProAccess.canSave(count: 3, existing: false, isPro: false))
+        precondition(ProAccess.canSave(count: 6, existing: true, isPro: false))
+        precondition(ProAccess.canSave(count: 6, existing: false, isPro: true))
+        print("Pro scene-limit and migration checks passed")
         let recipes = GalleryRecipe.all
         precondition(Set(recipes.map(\.name)).count == 23)
         let room = [a,b,c].map { Bulb(id: $0, name: "Lamp", isOn: false, confirmed: Date()) }
         let options = recipes + GalleryRecipe.actionExtras
         precondition(Set(options.map(\.id)).count == options.count)
-        let arise = recipes.first { $0.name == "Arise" }!
-        precondition(arise.percent == 100 && arise.colors == [0xffdf94, 0xfff3e6, 0xffedcf])
+        precondition(Set(options.map(\.id)) == Set(0...43))
+        precondition(Set(options.map { $0.name.lowercased() }).count == options.count)
+        let reading = recipes.first { $0.id == 6 }!.look(at: 0)
+        precondition(reading.white && reading.kelvin == 2700)
+        let sunrise = recipes.first { $0.id == 24 }!
+        precondition(sunrise.percent == 100 && sunrise.colors == [0xffdf94, 0xfff3e6, 0xffedcf])
         var grouped = room[0]
         grouped.room = "Bedroom"
         let restoredLamp = try! JSONDecoder().decode(Bulb.self, from: JSONEncoder().encode(grouped))

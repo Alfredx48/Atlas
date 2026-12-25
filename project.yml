@@ -7,14 +7,15 @@ settings:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: "1"
+    PRO_FLAGS: ""
     GENERATE_INFOPLIST_FILE: YES
     CODE_SIGN_ENTITLEMENTS: Shared/LightSwitch.entitlements
-    INFOPLIST_KEY_CFBundleDisplayName: Light Switch
+    INFOPLIST_KEY_CFBundleDisplayName: Glowharp
 targets:
   LightSwitch:
     type: application
     platform: iOS
-    sources: [App, Shared/Diagnostics.swift, Shared/Bulb.swift, Shared/LightLook.swift, Shared/HueStatus.swift, Shared/LightScene.swift, Shared/Palette.swift, Shared/SwitchIntent.swift, Shared/ActionTile.swift, Shared/Gallery.xcassets]
+    sources: [App, Shared/Diagnostics.swift, Shared/Bulb.swift, Shared/LightLook.swift, Shared/HueStatus.swift, Shared/LightScene.swift, Shared/Palette.swift, Shared/SwitchIntent.swift, Shared/ActionTile.swift, Shared/ProAccess.swift, Shared/Gallery.xcassets]
     settings:
       base:
         TARGETED_DEVICE_FAMILY: "1"
@@ -23,6 +24,7 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_FILE: App/Info.plist
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) $(PRO_FLAGS)"
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
     dependencies:
       - target: LightWidget
@@ -30,7 +32,7 @@ targets:
   LightWidget:
     type: app-extension
     platform: iOS
-    sources: [Widget, App/GalleryRecipe.swift, Shared/Diagnostics.swift, Shared/Bulb.swift, Shared/LightLook.swift, Shared/HueStatus.swift, Shared/LightScene.swift, Shared/Palette.swift, Shared/SwitchIntent.swift, Shared/ActionTile.swift, Shared/Gallery.xcassets]
+    sources: [Widget, App/GalleryRecipe.swift, Shared/Diagnostics.swift, Shared/Bulb.swift, Shared/LightLook.swift, Shared/HueStatus.swift, Shared/LightScene.swift, Shared/Palette.swift, Shared/SwitchIntent.swift, Shared/ActionTile.swift, Shared/ProAccess.swift, Shared/Gallery.xcassets]
     settings:
       base:
         TARGETED_DEVICE_FAMILY: "1"
@@ -38,7 +40,7 @@ targets:
         INFOPLIST_FILE: Widget/Info.plist
         SKIP_INSTALL: YES
         APPLICATION_EXTENSION_API_ONLY: YES
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) WIDGET_EXTENSION"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) WIDGET_EXTENSION $(PRO_FLAGS)"
 schemes:
   LightSwitch:
     build:

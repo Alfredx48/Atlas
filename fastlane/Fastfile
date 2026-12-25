@@ -41,7 +41,7 @@ lane :internal do
 
   ipa = build_app(
     project: PROJECT, scheme: "LightSwitch", configuration: "Release",
-    xcargs: "CURRENT_PROJECT_VERSION=#{number}",
+    xcargs: "CURRENT_PROJECT_VERSION=#{number} PRO_FLAGS=INTERNAL_PRO",
     output_directory: File.join(ROOT, "build"),
     export_method: "app-store", skip_profile_detection: true,
     export_options: {

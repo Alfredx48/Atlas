@@ -1,11 +1,21 @@
 import SwiftUI
 import UIKit
+import WidgetKit
 
 @main
 struct LightSwitchApp: App {
     @StateObject private var hue = HueController.shared
-    init() { LightShortcuts.updateAppShortcutParameters() }
-    var body: some Scene { WindowGroup { Home(hue: hue).preferredColorScheme(.dark).tint(Color.amber) } }
+    @Environment(\.scenePhase) private var phase
+    init() {
+        _ = ProStore.shared
+        LightShortcuts.updateAppShortcutParameters()
+    }
+    var body: some Scene { WindowGroup {
+        Home(hue: hue).preferredColorScheme(.dark).tint(Color.amber)
+            .onChange(of: phase) { _, next in
+                if next == .active { Task { await ProStore.shared.refresh() } }
+            }
+    } }
 }
 
 struct Home: View {
@@ -15,6 +25,8 @@ struct Home: View {
         let title: String
         let draft: LightLook
     }
+    @State private var showPro = false
+    @ObservedObject private var store = ProStore.shared
     @State private var editor: EditorTarget?
     @State private var editing: Bulb?
     @State private var name = ""
@@ -29,7 +41,7 @@ struct Home: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     HStack {
-                        Text("Light Switch").accessibilityAddTraits(.isHeader).font(.system(.largeTitle, design: .rounded, weight: .bold))
+                        Text("Glowharp").accessibilityAddTraits(.isHeader).font(.system(.largeTitle, design: .rounded, weight: .bold))
                         Spacer()
                         if !hue.bulbs.isEmpty {
                             Button { Task { await refresh() } } label: {
@@ -84,11 +96,19 @@ struct Home: View {
                 Button("Save") { hue.edit(bulb, name: name, room: room) }
                 Button("Cancel", role: .cancel) {}
             }
-            .confirmationDialog("Remove from Light Switch?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { bulb in
+            .confirmationDialog("Remove from Glowharp?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { bulb in
                 Button("Remove \(bulb.name)", role: .destructive) { hue.edit(bulb, name: nil) }
             }
             .refreshable { await refresh() }
             .onAppear { Diagnostics.log("App view appeared") }
+        }
+        .sheet(isPresented: $showPro) { ProSheet() }
+        .task {
+            if let marker = Diagnostics.directory?.appendingPathComponent("artwork-build"),
+               (try? String(contentsOf: marker, encoding: .utf8)) != Diagnostics.build {
+                WidgetCenter.shared.reloadTimelines(ofKind: "LightSwitch")
+                try? Diagnostics.build.write(to: marker, atomically: true, encoding: .utf8)
+            }
         }
     }
 
@@ -127,6 +147,17 @@ struct Home: View {
                     }
                 }
             }
+            Section {
+                Button { showPro = true } label: {
+                    HStack {
+                        Label("Glowharp Pro", systemImage: "sparkles").font(.headline)
+                        Spacer()
+                        Text(store.isPro ? "Active" : "One-time upgrade").font(.caption)
+                    }
+                }
+            } footer: {
+                Text("Glowharp is an independent app for compatible Philips Hue Bluetooth lights. It is not affiliated with Signify.")
+            }
             Section("Personalize") {
                 NavigationLink { LayoutEditor(bulbs: hue.bulbs) } label: {
                     Label("Widget layout", systemImage: "square.grid.2x2")
@@ -139,7 +170,7 @@ struct Home: View {
                 NavigationLink { DebugLog() } label: {
                     Label("Debug log", systemImage: "stethoscope")
                 }
-            } footer: { Text("Light Switch  ·  Build \(Diagnostics.build)") }
+            } footer: { Text("Glowharp  ·  Build \(Diagnostics.build)") }
         }.navigationTitle("Settings")
             .safeAreaInset(edge: .bottom) { status }
     }

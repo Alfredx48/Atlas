@@ -10,6 +10,12 @@ struct ScenesSection: View {
     @State private var scenes: [LightScene] = []
     @State private var editing: LightScene?
     @State private var error = ""
+    @ObservedObject private var store = ProStore.shared
+    @State private var showPro = false
+
+    private var atLimit: Bool {
+        !ProAccess.canSave(count: scenes.count, existing: false, isPro: store.isPro)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -24,17 +30,23 @@ struct ScenesSection: View {
                         Image(systemName: "chevron.right").font(.caption.bold())
                     }.font(.subheadline.bold()).foregroundStyle(Color.amber).frame(minHeight: 44)
                 }.disabled(!error.isEmpty)
+                if atLimit {
+                    Button("Pro") { showPro = true }.font(.caption.bold()).foregroundStyle(Color.amber)
+                        .accessibilityLabel("Free scene limit reached. See Glowharp Pro")
+                }
                 Menu {
                     Button {
+                        guard !atLimit else { showPro = true; return }
                         editing = LightScene(lamps: hue.bulbs.map(SceneLamp.init))
                     } label: { Label("Create scene", systemImage: "sparkles") }
                     Button {
+                        guard !atLimit else { showPro = true; return }
                         Task {
                             if await hue.run(.on, capture: true) {
                                 editing = LightScene(lamps: hue.bulbs.map(SceneLamp.init))
                             }
                         }
-                    } label: { Label("Capture Hue Scene", systemImage: "camera.aperture") }
+                    } label: { Label("Capture Current Lights", systemImage: "camera.aperture") }
                 } label: {
                     Image(systemName: "plus").frame(width: 44, height: 44)
                         .background(.white.opacity(0.08), in: Circle())
@@ -80,6 +92,7 @@ struct ScenesSection: View {
             do { scenes = try LightScene.read() }
             catch { self.error = "Couldn’t read saved scenes." }
         }
+        .sheet(isPresented: $showPro) { ProSheet() }
         .sheet(item: $editing) { scene in
             SceneEditor(draft: scene, bulbs: hue.bulbs, scenes: $scenes)
         }
@@ -132,6 +145,8 @@ struct SceneEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var deleting = false
     @State private var error = ""
+    @ObservedObject private var store = ProStore.shared
+    @State private var showPro = false
 
     private var name: String { draft.name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var exists: Bool { scenes.contains { $0.id == draft.id } }
@@ -175,6 +190,7 @@ struct SceneEditor: View {
                 }
                 if !error.isEmpty { Text(error).foregroundStyle(.red) }
             }
+            .sheet(isPresented: $showPro) { ProSheet() }
             .navigationTitle(exists ? "Edit scene" : "New scene")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -200,7 +216,15 @@ struct SceneEditor: View {
     }
 
     private func save(delete: Bool) {
-        var next = scenes
+        guard var next = try? LightScene.read() else {
+            error = "Couldn’t read your saved scenes."
+            return
+        }
+        let existing = next.contains { $0.id == draft.id }
+        if !delete && !ProAccess.canSave(count: next.count, existing: existing, isPro: store.isPro) {
+            showPro = true
+            return
+        }
         draft.name = name
         if delete { next.removeAll { $0.id == draft.id } }
         else if let index = next.firstIndex(where: { $0.id == draft.id }) { next[index] = draft }

@@ -1,6 +1,14 @@
-# Light Switch
+# Glowharp
 
 SwiftUI remote for Bluetooth Hue bulbs on iPhone, without a bridge. Requires iOS 18 or later. Use the internal **My Light Switch** listing in TestFlight.
+
+## Glowharp Pro
+
+Free includes control of all paired lamps, all built-in scenes, Siri, three custom scene slots the small widget and basic On and Off controls on larger widgets. Pro adds unlimited scene saves and full medium and large widget layouts. Existing scenes remain editable even above the limit.
+
+Internal TestFlight previews Pro by default. Under **Settings → Glowharp Pro**, enable **Test StoreKit** to use sandbox entitlements. Test adding a fourth scene, restoring a purchase, and switching widget sizes. Disable the switch to return to preview. The normal build has no override. Do not set PRO_FLAGS for public distribution.
+
+In [App Store Connect](https://appstoreconnect.apple.com/apps), use the existing app record. The account holder must complete the Paid Apps Agreement, banking and tax setup. Under **Monetization → In-App Purchases**, create a **Non-Consumable** named **Glowharp Pro** with product ID `com.alfredx48.lightswitch.pro`. Add pricing (suggested US $4.99), localization and review information. Suggested description: “Save unlimited scenes and customize larger widgets.” Save without submitting. Without a configured product, free mode and restore remain available but purchase pricing cannot load. Confirm the public app name and check rights before distribution.
 
 ## One-time setup
 
@@ -27,13 +35,13 @@ Push to main or use [Actions → iPhone → Run workflow](https://github.com/Alf
 Keep wall power on, close Hue and stand near the bulbs. Tap **Scan for bulbs**, allow Bluetooth and choose a device. Tap **Pair** if iOS asks. Use **Off** and **On** to identify it, then **… → Rename**. Repeat for other bulbs. **Remove** only clears the local record.
 
 - **All** reaches every saved bulb. **Toggle** turns the group off if any responding lamp is on, otherwise it turns the group on. A late lamp follows the same decision. The app saves only power readings confirmed by the bulb. Use **… → Check power** after another controller changes it.
-- Add the Light Switch widget. Choose **Edit Widget → Where** for one bulb, a room or all lights.
-- In Shortcuts, find Light Switch and choose **Turn On**, **Turn Off** or **Toggle**. Leave Light empty for all or select a bulb. Say “Siri, Light Switch glow” (on), “Light Switch blackout” (off) or “Light Switch flip” (toggle). If Siri chooses Apple Home, try “Run glow in Light Switch” or save a personal shortcut with a distinctive name like “Firefly time”. See **Siri & Shortcuts** in the app.
+- Add the Glowharp widget. Choose **Edit Widget → Where** for one bulb, a room or all lights.
+- In Shortcuts, find Glowharp and choose **Turn On**, **Turn Off** or **Toggle**. Leave Light empty for all or select a bulb. Say “Siri, Glowharp glow” (on), “Glowharp blackout” (off) or “Glowharp flip” (toggle). If Siri chooses Apple Home, try “Run glow in Glowharp” or save a personal shortcut with a distinctive name like “Firefly time”. See **Siri & Shortcuts** in the app.
 - In Control Center, tap **+ → Add a Control** and search for **Toggle All Lights**.
 
 ## Troubleshooting
 
-Check Bluetooth in Settings and allow Light Switch under Privacy & Security → Bluetooth. Move closer, close competing controllers and retry before considering a reset. An unreachable bulb and a busy bulb can look identical. For stale widgets, open the app once and remove and re-add the widget. Use **Debug log → Copy** to report issues. Look for “Intent started in app” and “confirmed=true”. If a build is missing, check Apple processing and the internal group assignment.
+Check Bluetooth in Settings and allow Glowharp under Privacy & Security → Bluetooth. Move closer, close competing controllers and retry before considering a reset. An unreachable bulb and a busy bulb can look identical. For stale widgets, open the app once and remove and re-add the widget. Use **Debug log → Copy** to report issues. Look for “Intent started in app” and “confirmed=true”. If a build is missing, check Apple processing and the internal group assignment.
 
 Bluetooth protocol references include [HueBLE](https://github.com/flip-dots/HueBLE/tree/main/HueBLE) and [hue-ble-ctl](https://github.com/Mic92/hue-ble-ctl). The app uses CoreBluetooth directly.
 
@@ -51,23 +59,23 @@ Choose a color in **Widget layout** for a one-tap preset. If a setting fails, co
 
 Set each lamp using the live editor, then choose **Scenes → + → Create scene** to capture the last confirmed values. Or start with Sunset, Lagoon or Cinema. Adjust the individual lamps, name the scene and save. Editing a scene does not operate the bulbs. Tap its card to run it. **Edit** lets you rename it, replace its settings, mark it as a favorite or delete it.
 
-Try “Siri, Light Switch scene Sunset” after saving Sunset, or use **Run Scene** in Shortcuts. Scenes live in the app group on this phone. Missing bulbs are skipped and newly paired bulbs are left alone unless included. A scene only recalls settings that were known or explicitly chosen.
+Try “Siri, Glowharp scene Sunset” after saving Sunset, or use **Run Scene** in Shortcuts. Scenes live in the app group on this phone. Missing bulbs are skipped and newly paired bulbs are left alone unless included. A scene only recalls settings that were known or explicitly chosen.
 
 ### Capture a Hue scene
 
-Activate a scene in Hue, let the bulbs settle, then close Hue. In Light Switch tap **Scenes → + → Capture Hue Scene**. The app reads each saved bulb over Bluetooth without switching it. Review the draft, give it a name and save. This copies a static snapshot, including off states. It cannot copy a moving effect, the Hue gallery or the original scene name. **Scenes → + → Create scene** uses previously confirmed values instead.
+Activate a scene in Hue, let the bulbs settle, then close Hue. In Glowharp tap **Scenes → + → Capture Current Lights**. The app reads each saved bulb over Bluetooth without switching it. Review the draft, give it a name and save. This copies a static snapshot, including off states. It cannot copy a moving effect, the Hue gallery or the original scene name. **Scenes → + → Create scene** uses previously confirmed values instead.
 
 If power is unconfirmed, close Hue and retry near the lamps. The app checks the combined Hue status when a direct power reply is malformed. Copy the debug log if the warning persists.
 
 ### Scene gallery
 
-Open **Scenes → Gallery** to search 23 looks from the supplied Hue recording and Arise screenshot. **Set once** applies a look to every saved bulb. Shuffle rotates the palette without changing the room until you tap Set once. **Edit copy** opens an editable draft. Save it to use it with Run Scene or add the saved version to your widget.
+Open **Scenes → Gallery** to search 23 illustrated looks. **Set once** applies a look to every saved bulb. Shuffle rotates the palette without changing the room until you tap Set once. **Edit copy** opens an editable draft. Save it to use it with Run Scene or add the saved version to your widget.
 
-The gallery uses video thumbnails, sampled swatches and estimated slider positions. Read uses warm white at 2700 K. Three lamps use the first, middle and last swatches. For an exact static reading from your bulbs use Capture Hue Scene.
+Page Light uses warm white at 2700 K. Three lamps use the first, middle and last swatches. For an exact static reading from your bulbs use Capture Current Lights.
 
 ### Actions widget
 
-Add **Light Switch** in small (4 actions), medium (8) or large (16). Replace retired Light colors, Scenes or Actions widgets with this one. In the app, open **Widget layout**, choose a size, remove unwanted actions, add scenes and drag to reorder. Changes save automatically. To override a single widget, hold it and choose **Edit Widget → Actions**. Clear that list to resume using the app layout. Try **On/Off**, **Arise** (Preset), **Sunday Morning** and **Orange**. Arise uses gold, warm white and cream at 100% with no animation. The static presets approximate the images, including extra looks estimated from small picker icons.
+Add **Glowharp** in small (4 actions), medium (8) or large (16). Replace retired Light colors, Scenes or Actions widgets with this one. In the app, open **Widget layout**, choose a size, remove unwanted actions, add scenes and drag to reorder. Changes save automatically. To override a single widget, hold it and choose **Edit Widget → Actions**. Clear that list to resume using the app layout. Try **On/Off**, **Daybreak** (Preset), **Apricot Lane** and **Tangerine**. Daybreak uses gold, warm white and cream at 100% with no animation.
 
 To group bulbs, use **… → Rename or set room** on each lamp and enter the same room name. Rooms are local. Where defaults to all lights and limits every tile, including saved scenes and individual power actions. Choose **Selected location** for power actions that should follow Where. Edit unavailable tiles after removing a scene or renaming a room.
 
@@ -80,8 +88,13 @@ Use the power symbol to toggle the group. Drag brightness to turn on all lamps a
 
 Tap the circular arrow or pull down on Home to read the lamps after using Hue. This reconnects and reads power plus available settings for lit lamps without writing. The time shown is the last power confirmation. A failed command can leave individual fields at their last confirmed values. Check **Settings → Detected controls** after connecting or refreshing.
 
-Check the Bluetooth logo or product specifications first. Zigbee-only bulbs require other hardware. Matter commissioning alone does not establish support for Hue Bluetooth commands. In Light Switch, use **Settings → Scan for bulbs**, select a nearby lamp and accept the iOS pairing request if shown. Do not reset a paired light just to test this app.
+Check the Bluetooth logo or product specifications first. Zigbee-only bulbs require other hardware. Matter commissioning alone does not establish support for Hue Bluetooth commands. In Glowharp, use **Settings → Scan for bulbs**, select a nearby lamp and accept the iOS pairing request if shown. Do not reset a paired light just to test this app.
 
 The app checks each connected lamp's readable and writable characteristics for power, dimming, white temperature and XY color. A brightness-only lamp can still dim. A color command skips an unsupported lamp and reports the limitation. Actual behavior varies by hardware and firmware. Only the owner's three color lamps have been exercised on hardware so far. No firmware compatibility table has been verified.
 
 References include [Philips Hue bridge-free setup](https://www.philips-hue.com/en-us/explore-hue/faq/controls/how-to-connect-philips-hue-without-a-bridge), [HueBLE](https://github.com/flip-dots/HueBLE) and [hue_ble_python](https://github.com/walter5138/hue_ble_python).
+
+
+### Scene art
+
+The 24 covers are rendered from original vector geometry in [scripts/illustrate.cjs](scripts/illustrate.cjs). To reproduce, install sharp 0.34.5 in a temporary directory and run the script with NODE_PATH pointing at that directory’s node_modules. No Node dependency ships with the app. The original scene IDs, numeric palettes and levels from the prototype are preserved, including colors approximated from Hue screenshots. Older Git revisions contain the retired images. Keep the source history private.

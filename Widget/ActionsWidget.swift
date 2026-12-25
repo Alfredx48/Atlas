@@ -4,7 +4,7 @@ import WidgetKit
 
 struct ChooseLight: WidgetConfigurationIntent {
     static var title: LocalizedStringResource = "Control your lights"
-    static var description = IntentDescription("Choose actions here or leave Actions empty to use the layout in Light Switch.")
+    static var description = IntentDescription("Choose actions here or leave Actions empty to use the layout in Glowharp.")
     // Keep the original small widget target when upgrading.
     @Parameter(title: "Light") var light: LightTarget?
     @Parameter(title: "Where") var location: ActionScope?
@@ -38,10 +38,13 @@ struct ActionsEntry: TimelineEntry {
     let choices: [TileChoice]
     let scenes: [LightScene]
     let failed: Bool
+    let isPro: Bool
+    let isPreview: Bool
 }
 
 extension ActionsEntry {
-    static func resolve(_ chosen: [TileChoice], scopeID: String, bulbs: [Bulb]) -> ActionsEntry {
+    static func resolve(_ chosen: [TileChoice], scopeID: String, bulbs: [Bulb],
+                        isPro: Bool, isPreview: Bool) -> ActionsEntry {
         let scenes = (try? LightScene.read()) ?? []
         let location = ActionScope.list(bulbs).first { $0.id == scopeID }
             ?? ActionScope(id: scopeID, name: "Unavailable")
@@ -56,7 +59,9 @@ extension ActionsEntry {
             }
             return tile
         }
-        return ActionsEntry(location: location, choices: tiles, scenes: scenes, failed: WidgetStatus.failed)
+        return ActionsEntry(location: location, choices: tiles, scenes: scenes,
+                            failed: isPreview ? false : WidgetStatus.failed,
+                            isPro: isPro, isPreview: isPreview)
     }
 
 }
@@ -67,11 +72,26 @@ private struct ActionsProvider: AppIntentTimelineProvider {
         let tiles = context.family.layoutSize.defaults.compactMap { id in
             options.first { $0.id == id }
         }
-        return ActionsEntry(location: .all, choices: tiles, scenes: [], failed: false)
+        return ActionsEntry(location: .all, choices: tiles, scenes: [], failed: false,
+                            isPro: ProAccess.isPro, isPreview: true)
     }
 
     func snapshot(for configuration: ChooseLight, in context: Context) async -> ActionsEntry {
         let size = context.family.layoutSize
+        let isPro = ProAccess.isPro
+        var scope = configuration.location?.id ?? "all"
+        if size == .small, configuration.location == nil, let old = configuration.light, old.id != "all" {
+            scope = "lamp:" + old.id
+        }
+        if size.requiresPro && !isPro {
+            let power = TileChoice.list([], []).filter { $0.id == "on" || $0.id == "off" }
+            if context.isPreview {
+                return ActionsEntry(location: .all, choices: power, scenes: [], failed: false,
+                                    isPro: false, isPreview: true)
+            }
+            return ActionsEntry.resolve(power, scopeID: scope, bulbs: Bulb.loadAll(),
+                                        isPro: false, isPreview: false)
+        }
         var chosen = Array((configuration.actions ?? []).prefix(size.rawValue))
         if chosen.isEmpty {
             if context.isPreview { return placeholder(in: context) }
@@ -80,11 +100,8 @@ private struct ActionsProvider: AppIntentTimelineProvider {
                 options.first { $0.id == id } ?? TileChoice(id: id, name: "Unavailable", detail: "Edit layout", symbol: "questionmark")
             }
         }
-        var scope = configuration.location?.id ?? "all"
-        if size == .small, configuration.location == nil, let old = configuration.light, old.id != "all" {
-            scope = "lamp:" + old.id
-        }
-        return ActionsEntry.resolve(chosen, scopeID: scope, bulbs: Bulb.loadAll())
+        return ActionsEntry.resolve(chosen, scopeID: scope, bulbs: Bulb.loadAll(),
+                                    isPro: isPro, isPreview: context.isPreview)
     }
 
     func timeline(for configuration: ChooseLight, in context: Context) async -> Timeline<ActionsEntry> {
@@ -98,9 +115,10 @@ private struct ActionCell: View {
     let entry: ActionsEntry
     let choice: TileChoice
     let compact: Bool
+    var size: LayoutSize? = nil
     var body: some View {
         let label = choice.target == "all" ? entry.location.name : choice.detail
-        Button(intent: RunTileIntent(choice, entry.location)) {
+        Button(intent: RunTileIntent(choice, entry.location, size: size)) {
             HStack(spacing: 8) {
                 ActionBadge(choice: choice, scenes: entry.scenes)
                     .shadow(color: .black.opacity(0.5), radius: 3, y: 2)
@@ -145,7 +163,7 @@ struct ActionGrid: View {
                         ForEach(0..<columns, id: \.self) { col in
                             let i = row * columns + col
                             if i < count {
-                                ActionCell(entry: entry, choice: entry.choices[i], compact: compact)
+                                ActionCell(entry: entry, choice: entry.choices[i], compact: compact, size: entry.isPro ? family.layoutSize : nil)
                             } else { Color.clear }
                         }
                     }
@@ -154,7 +172,7 @@ struct ActionGrid: View {
             .overlay(alignment: .topTrailing) {
                 if entry.failed {
                     Image(systemName: "exclamationmark.triangle.fill").font(.caption2).foregroundStyle(.orange)
-                        .accessibilityLabel("Last command failed. Check Light Switch.")
+                        .accessibilityLabel("Last command failed. Check Glowharp.")
                 }
             }
         }
@@ -165,11 +183,11 @@ struct ActionsSurface: View {
     let entry: ActionsEntry
     var body: some View {
         ActionGrid(entry: entry)
-            .padding(7)
-            .containerBackground(for: .widget) {
-                LinearGradient(colors: [Color(white: 0.12), Color(white: 0.075)],
-                               startPoint: .top, endPoint: .bottom)
-            }
+        .padding(7)
+        .containerBackground(for: .widget) {
+            LinearGradient(colors: [Color(white: 0.12), Color(white: 0.075)],
+                           startPoint: .top, endPoint: .bottom)
+        }
     }
 }
 
@@ -179,8 +197,8 @@ struct ActionsWidget: Widget {
             ActionsSurface(entry: entry)
         }
         .contentMarginsDisabled()
-        .configurationDisplayName("Light Switch")
-        .description("Choose power, scenes and colors here or in Light Switch → Widget layout.")
+        .configurationDisplayName("Glowharp")
+        .description("Choose a room or light. Customize the small grid in Glowharp. Larger custom grids require Pro.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
