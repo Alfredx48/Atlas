@@ -6,6 +6,7 @@ struct LightLook: Codable, Equatable {
     var kelvin = 3000.0
     var brightness = 80.0
     var white = false
+    var capturedTone: Data?
 
     static func pair(_ value: Int) -> [UInt8] {
         [UInt8(truncatingIfNeeded: value), UInt8(truncatingIfNeeded: value >> 8)]
@@ -14,6 +15,7 @@ struct LightLook: Codable, Equatable {
     var level: Data { Data([UInt8(max(1, min(254, (brightness * 2.54).rounded())))]) }
 
     var tone: Data {
+        if let capturedTone { return capturedTone }
         if white { return Data(Self.pair(Int((1_000_000 / max(2000, min(6500, kelvin))).rounded()))) }
         // HSV at full value -> linear RGB -> Hue wide RGB D65 chromaticity.
         func channel(_ n: Double) -> Double {

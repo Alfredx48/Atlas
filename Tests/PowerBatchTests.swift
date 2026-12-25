@@ -70,6 +70,23 @@ struct PowerBatchTests {
         let encoded = try! JSONEncoder().encode(scene)
         let restored = try! JSONDecoder().decode(LightScene.self, from: encoded)
         precondition(restored.id == scene.id && restored.lamps.first?.id == a)
+        precondition(HueStatus.power(Data([1]), combined: false) == true)
+        precondition(HueStatus.power(Data([0]), combined: false) == false)
+        for data in [Data(), Data([2]), Data([1, 1]), Data([255])] {
+            precondition(HueStatus.power(data, combined: false) == nil)
+        }
+        precondition(HueStatus.power(Data([2, 1, 90, 1, 1, 1]), combined: true) == true)
+        precondition(HueStatus.power(Data([1, 1, 0, 2, 1, 99]), combined: true) == false)
+        for data in [Data([1,1]), Data([1,1,1,2]), Data([1,1,0,1,1,1]), Data([2,1,1]), Data([1,1,3])] {
+            precondition(HueStatus.power(data, combined: true) == nil)
+        }
+        let xy = LightLook(hue: 0.77).tone
+        let color = HueStatus.capture(level: 129, tone: xy)
+        precondition(color?.tone == xy && color?.level == Data([129]))
+        precondition(HueStatus.capture(level: 254, tone: Data([153,0]))?.white == true)
+        precondition(HueStatus.capture(level: 1, tone: Data([255,255,255,255])) == nil)
+        precondition(HueStatus.capture(level: 0, tone: xy) == nil)
+        print("Power recovery and scene capture checks passed")
         print("Scene checks passed")
         print("Live edit checks passed")
         print("Color encoding checks passed")

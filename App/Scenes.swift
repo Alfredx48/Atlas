@@ -33,6 +33,15 @@ struct ScenesSection: View {
             Button { editing = LightScene(lamps: hue.bulbs.map(SceneLamp.init)) } label: {
                 Label("Create scene", systemImage: "sparkles")
             }.disabled(hue.busy || !error.isEmpty)
+            Button {
+                Task {
+                    if await hue.run(.on, capture: true) {
+                        editing = LightScene(lamps: hue.bulbs.map(SceneLamp.init))
+                    }
+                }
+            } label: {
+                Label("Capture Hue Scene", systemImage: "camera.aperture")
+            }.disabled(hue.busy || !error.isEmpty)
             if !error.isEmpty { Text(error).font(.footnote) }
         } header: { Text("Scenes") }
         .onAppear {
@@ -154,7 +163,7 @@ private struct SceneLampEditor: View {
                     Circle().fill(lamp.tone?.color ?? Color.secondary).frame(width: 18, height: 18)
                     Slider(value: Binding(get: { lamp.brightness ?? 80 }, set: { lamp.brightness = $0 }),
                            in: 1...100, step: 1).accessibilityLabel("Brightness")
-                    Text(lamp.brightness.map { "\(Int($0))%" } ?? "Keep").font(.caption.monospacedDigit())
+                    Text(lamp.brightness.map { "\(Int($0.rounded()))%" } ?? "Keep").font(.caption.monospacedDigit())
                 }
             }
         }.padding(.vertical, 4)

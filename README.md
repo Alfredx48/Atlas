@@ -52,3 +52,9 @@ Add the separate **Light colors** widget for one-tap presets on all saved lamps.
 Set each lamp using the live editor, then choose **Create scene** to capture the last confirmed values. Or start with Sunset, Lagoon or Cinema. Adjust the individual lamps, name the scene and save. Editing a scene does not operate the bulbs. Tap its card to run it. **Edit** lets you rename it, replace its settings, change widget visibility or delete it.
 
 Add the **Scenes** widget to recall favorites in saved order (4 small, 8 medium, 16 large). Try “Siri, Light Switch scene Sunset” after saving Sunset, or use **Run Scene** in Shortcuts. Scenes live in the app group on this phone. Missing bulbs are skipped and newly paired bulbs are left alone unless included. A scene only recalls settings that were known or explicitly chosen.
+
+### Capture a Hue scene
+
+Activate a scene in Hue, let the bulbs settle, then close Hue. In Light Switch tap **Capture Hue Scene**. The app reads each saved bulb over Bluetooth without switching it. Review the draft, give it a name and save. This copies a static snapshot, including off states. It cannot copy a moving effect, the Hue gallery or the original scene name. **Create scene** uses previously confirmed values instead.
+
+If power is unconfirmed, close Hue and retry near the lamps. The app checks the combined Hue status when a direct power reply is malformed. Copy the debug log if the warning persists.

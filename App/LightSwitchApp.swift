@@ -114,7 +114,7 @@ struct Home: View {
                             Text(title).font(.headline).lineLimit(1)
                             HStack(spacing: 4) {
                                 Text(bulb.isOn ? "On" : "Off")
-                                if bulb.isOn, let brightness = bulb.brightness { Text("· \(Int(brightness))%") }
+                                if bulb.isOn, let brightness = bulb.brightness { Text("· \(Int(brightness.rounded()))%") }
                                 Text("·")
                                 Text(bulb.confirmed, style: .time)
                             }.font(.caption).foregroundStyle(.secondary)

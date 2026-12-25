@@ -12,7 +12,9 @@ struct Bulb: Codable, Identifiable {
     var brightness: Double? { confirmedBrightness ?? (toneOnly == true ? nil : look?.brightness) }
     var editorLook: LightLook {
         var draft = look ?? LightLook()
-        if let brightness { draft.brightness = brightness }
+        draft.capturedTone = nil
+        draft.brightness = max(1, draft.brightness)
+        if let brightness { draft.brightness = max(1, brightness) }
         return draft
     }
 
