@@ -208,13 +208,29 @@ struct Home: View {
                     }
                 }
                 if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-                HStack(spacing: 2) {
-                    groupPower(.off, selected: missing == 0 && !lit, tint: .white)
-                    groupPower(.on, selected: missing == 0 && active.count == hue.bulbs.count, tint: glow)
+                Group {
+                    if let pendingPower {
+                        HStack {
+                            ProgressView()
+                            Text(pendingPower == .on ? "Turning on…" : "Turning off…")
+                        }.font(.subheadline).frame(minWidth: 126, minHeight: 52)
+                    } else if missing > 0 || (lit && active.count < hue.bulbs.count) {
+                        HStack(spacing: 6) {
+                            groupPower(.off, compact: true)
+                            groupPower(.on, compact: true)
+                        }
+                    } else {
+                        groupPower(lit ? .off : .on, compact: false)
+                            .id(lit)
+                            .contextMenu {
+                                Button("Turn all lights off") { setAll(.off) }
+                                Button("Turn all lights on") { setAll(.on) }
+                            }
+                            .accessibilityAction(named: Text(lit ? "Turn all lights on" : "Turn all lights off")) {
+                                setAll(lit ? .on : .off)
+                            }
+                    }
                 }
-                .padding(4)
-                .background(.black.opacity(0.36), in: Capsule())
-                .overlay(Capsule().stroke(.white.opacity(0.18)).allowsHitTesting(false))
                 .disabled(hue.busy || pendingPower != nil)
                 .opacity(hue.busy && pendingPower == nil ? 0.5 : 1)
             }
@@ -257,34 +273,32 @@ struct Home: View {
         .overlay(RoundedRectangle(cornerRadius: 32).stroke(.white.opacity(0.13)).allowsHitTesting(false))
     }
 
-    private func groupPower(_ action: PowerAction, selected: Bool, tint: Color) -> some View {
-        Button {
-            guard pendingPower == nil else { return }
-            pendingPower = action
-            Diagnostics.log("Home: all lights \(action.rawValue) tapped")
-            Task { @MainActor in
-                defer { pendingPower = nil }
-                let success = await hue.run(action, id: "all")
-                Diagnostics.log("Home: all lights \(action.rawValue) confirmed=\(success)")
+    private func setAll(_ action: PowerAction) {
+        guard pendingPower == nil, !hue.busy else { return }
+        pendingPower = action
+        Diagnostics.log("Home: all lights \(action.rawValue) tapped")
+        Task { @MainActor in
+            defer { pendingPower = nil }
+            let success = await hue.run(action, id: "all")
+            Diagnostics.log("Home: all lights \(action.rawValue) confirmed=\(success)")
+        }
+    }
+
+    private func groupPower(_ action: PowerAction, compact: Bool) -> some View {
+        Button { setAll(action) } label: {
+            HStack(spacing: 6) {
+                if !compact { Image(systemName: "power") }
+                Text(compact ? (action == .on ? "On" : "Off") : (action == .on ? "Turn on" : "Turn off"))
             }
-        } label: {
-            Text(action == .on ? "On" : "Off")
-                .font(.headline.weight(selected ? .bold : .medium))
-                .opacity(pendingPower == action ? 0 : 1)
-                .overlay {
-                    if pendingPower == action {
-                        ProgressView().tint(selected ? Color.black : Color.white)
-                    }
-                }
-                .padding(.horizontal, 8)
-                .frame(minWidth: 60, minHeight: 52)
-                .foregroundStyle(selected ? Color.black : Color.white)
-                .background(selected ? tint.mix(with: .white, by: 0.48) : .clear, in: Capsule())
-                .contentShape(Rectangle())
+            .font(.headline)
+            .padding(.horizontal, 8)
+            .frame(minWidth: compact ? 60 : 126, minHeight: 52)
+            .foregroundStyle(Color.black)
+            .background(Color.amber, in: Capsule())
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(action == .on ? "Turn all lights on" : "Turn all lights off")
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func power(_ id: String, title: String, lit: Bool, color: Color, size: CGFloat) -> some View {

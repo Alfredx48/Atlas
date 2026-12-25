@@ -3,6 +3,15 @@ import Foundation
 // Hue's 0007 status is a sequence of byte tag, byte length and payload.
 // Validate the whole packet before using tag 1 (power).
 enum HueStatus {
+    enum PowerStep { case write, mismatch, proceed }
+
+    // The initial pairing read isn't proof of an explicit power command.
+    // Live color/level changes can still skip a redundant power write.
+    static func powerStep(requested: Bool, observed: Bool, verifying: Bool, hasLook: Bool) -> PowerStep {
+        if verifying { return requested == observed ? .proceed : .mismatch }
+        return hasLook && requested == observed ? .proceed : .write
+    }
+
     static func power(_ data: Data?, combined: Bool) -> Bool? {
         guard let data else { return nil }
         if !combined {

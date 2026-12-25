@@ -559,10 +559,17 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
             }
             return
         }
-        if let desired, desired != on {
-            guard stage == .reading else { fail("The bulb didn’t confirm the change."); return }
-            prepareWrite(p, cachedPower ?? power, desired)
-            return
+        if let desired {
+            switch HueStatus.powerStep(requested: desired, observed: on, verifying: stage == .verifying,
+                                       hasLook: request != nil) {
+            case .write:
+                prepareWrite(p, cachedPower ?? power, desired)
+                return
+            case .mismatch:
+                fail("The bulb didn’t confirm the change.")
+                return
+            case .proceed: break
+            }
         }
         if let request {
             batch?.finished(target.id)

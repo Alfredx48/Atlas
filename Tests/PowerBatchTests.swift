@@ -4,6 +4,19 @@ import Foundation
 struct PowerBatchTests {
     static func main() {
         let a = UUID(), b = UUID(), c = UUID()
+        for requested in [true, false] {
+            for observed in [true, false] {
+                func step(_ verifying: Bool, _ look: Bool) -> HueStatus.PowerStep {
+                    HueStatus.powerStep(requested: requested, observed: observed, verifying: verifying, hasLook: look)
+                }
+                precondition(step(false, false) == .write)
+                precondition(step(false, true) == (requested == observed ? .proceed : .write))
+                for look in [true, false] {
+                    precondition(step(true, look) == (requested == observed ? .proceed : .mismatch))
+                }
+            }
+        }
+        print("Explicit power write and verification checks passed")
         for mask in 0..<8 {
             let toggle = PowerBatch(ids: [a, b, c]) { _, _ in }
             var targets: [Bool] = []
