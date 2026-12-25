@@ -8,7 +8,7 @@ using System.Text.Json;
 
 namespace Glowharp;
 
-public sealed record Recipe(int Id, string Name, int Percent, string[] Colors, int? Kelvin)
+public sealed record Recipe(int Id, string Name, int Percent, string[] Colors, int? Kelvin, string Collection = "Originals")
 {
     public byte[] Tone(int index, int count)
     {
@@ -155,11 +155,14 @@ public static class Palette
 
     private static IReadOnlyList<Recipe> LoadRecipes()
     {
-        string path = Path.Combine(AppContext.BaseDirectory, "recipes.json");
-        string json = File.ReadAllText(path);
-        Recipe[] recipes = JsonSerializer.Deserialize<Recipe[]>(json, JsonOptions)
-            ?? throw new InvalidDataException($"Failed to deserialize '{path}'.");
-        return Array.AsReadOnly(recipes);
+        var recipes = new List<Recipe>();
+        foreach (string file in new[] { "recipes.json", "ExtraScenes.json" })
+        {
+            string path = Path.Combine(AppContext.BaseDirectory, file);
+            recipes.AddRange(JsonSerializer.Deserialize<Recipe[]>(File.ReadAllText(path), JsonOptions)
+                ?? throw new InvalidDataException($"Failed to deserialize '{path}'."));
+        }
+        return recipes.AsReadOnly();
     }
 
     private static double LinearChannel(double n, double hue, double saturation)

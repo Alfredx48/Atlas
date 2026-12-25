@@ -53,6 +53,9 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         data = test ? new() : Library.Load();
+        CollectionFilter.ItemsSource = new[] { "All scenes", "Originals", "Nature", "At home", "Electric" };
+        CollectionFilter.SelectedIndex = 0;
+        CollectionFilter.SelectionChanged += (_,_) => DrawGallery();
         ble = new HueBle(Log);
         Level.ValueChanged += (_,_) => {
             if (syncing) return;
@@ -174,7 +177,8 @@ public partial class MainWindow : Window
     void DrawGallery()
     {
         Gallery.Children.Clear();
-        foreach(var recipe in Palette.Recipes.Where(r=>!compact || data.Pins.Contains(r.Id)))
+        foreach(var recipe in Palette.Recipes.Where(r=>compact ? data.Pins.Contains(r.Id)
+            : CollectionFilter.SelectedIndex == 0 || r.Collection == CollectionFilter.SelectedItem as string))
         {
             var b=Btn(recipe.Name,()=>{
                 var lamps=Selected;
@@ -185,7 +189,9 @@ public partial class MainWindow : Window
             b.Width=compact?145:170; b.Height=compact?66:105; b.Padding=new(0);
             var path=Path.Combine(AppContext.BaseDirectory,"Art",$"gallery{recipe.Id}.imageset","cover.jpg");
             Brush art=File.Exists(path)?new ImageBrush(new BitmapImage(new Uri(path))) {Stretch=Stretch.UniformToFill}:
-                new LinearGradientBrush(Ink(recipe.Colors.First()).Color,Ink(recipe.Colors.Last()).Color,35);
+                new LinearGradientBrush(new GradientStopCollection(recipe.Colors.Select((hex,i) =>
+                    new GradientStop(Ink(hex).Color, (double)i / Math.Max(1,recipe.Colors.Length-1)))),35);
+            b.ToolTip = $"{recipe.Name} · {recipe.Percent}%";
             var cover=new Border {Width=b.Width,Height=b.Height,CornerRadius=new(12),Background=art};
             cover.Child=new Border {CornerRadius=new(12),Background=new LinearGradientBrush(ColorsTransparent,Color.FromArgb(220,0,0,0),90),
                 Child=new TextBlock {Text=recipe.Name,VerticalAlignment=VerticalAlignment.Bottom,Margin=new(10),TextWrapping=TextWrapping.Wrap}};
@@ -347,7 +353,13 @@ public partial class MainWindow : Window
     void Check()
     {
         static void Require(bool ok) { if(!ok)throw new Exception("Desktop self-test failed"); }
-        Require(Gallery.Children.Count==44 && Directory.GetFiles(Path.Combine(AppContext.BaseDirectory,"Art"),"*.jpg",SearchOption.AllDirectories).Length==24);
+        Require(Palette.Recipes.Select(r=>r.Id).Order().SequenceEqual(Enumerable.Range(0,194)));
+        for (int i=1;i<=4;i++) {
+            CollectionFilter.SelectedIndex=i;
+            Require(Gallery.Children.Count==(i==1?44:50));
+        }
+        CollectionFilter.SelectedIndex=0;
+        Require(Gallery.Children.Count==194 && Directory.GetFiles(Path.Combine(AppContext.BaseDirectory,"Art"),"*.jpg",SearchOption.AllDirectories).Length==24);
         foreach(var r in Palette.Recipes)
             for(int i=0;i<3;i++)Require(Palette.ToHex(r.Tone(i,3)).StartsWith('#'));
         var whites=Colors.Children.OfType<Button>().Where(b=>b.Content is string t && t.EndsWith(" K")).ToArray();

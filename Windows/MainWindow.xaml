@@ -54,6 +54,8 @@
     </Border>
     <DockPanel Margin="2,16,0,9" Name="ScenesHeader">
      <Button DockPanel.Dock="Right" Content="Save current" Click="SaveClick"/>
+     <ComboBox Name="CollectionFilter" DockPanel.Dock="Right" Width="130" Margin="4" Padding="8,5"
+               VerticalContentAlignment="Center" AutomationProperties.Name="Scene collection"/>
      <TextBlock Text="Scenes" FontSize="21" FontWeight="SemiBold" VerticalAlignment="Center"/>
     </DockPanel>
     <WrapPanel Name="Custom"/>

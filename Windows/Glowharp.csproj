@@ -13,6 +13,7 @@
     <Using Remove="System.Drawing"/>
     <Using Remove="System.Windows.Forms"/>
     <Using Include="System.IO"/>
+    <None Include="../Shared/ExtraScenes.json" Link="ExtraScenes.json" CopyToOutputDirectory="PreserveNewest"/>
     <None Update="recipes.json" CopyToOutputDirectory="PreserveNewest"/>
     <None Include="../Shared/Gallery.xcassets/**/*.jpg" CopyToOutputDirectory="PreserveNewest">
       <Link>Art/%(RecursiveDir)%(Filename)%(Extension)</Link>

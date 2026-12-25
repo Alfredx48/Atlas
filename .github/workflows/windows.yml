@@ -2,7 +2,7 @@ name: Glowharp Windows
 on:
   push:
     branches: [windows-desktop, main]
-    paths: ['Windows/**', 'Shared/Gallery.xcassets/**', '.github/workflows/windows.yml']
+    paths: ['Windows/**', 'Shared/ExtraScenes.json', 'Shared/Gallery.xcassets/**', '.github/workflows/windows.yml']
   workflow_dispatch:
 permissions:
   contents: read
