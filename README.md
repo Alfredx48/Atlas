@@ -49,19 +49,19 @@ Choose a color in **Widget layout** for a one-tap preset. If a setting fails, co
 
 ## Scenes
 
-Set each lamp using the live editor, then choose **Create scene** to capture the last confirmed values. Or start with Sunset, Lagoon or Cinema. Adjust the individual lamps, name the scene and save. Editing a scene does not operate the bulbs. Tap its card to run it. **Edit** lets you rename it, replace its settings, mark it as a favorite or delete it.
+Set each lamp using the live editor, then choose **Scenes → + → Create scene** to capture the last confirmed values. Or start with Sunset, Lagoon or Cinema. Adjust the individual lamps, name the scene and save. Editing a scene does not operate the bulbs. Tap its card to run it. **Edit** lets you rename it, replace its settings, mark it as a favorite or delete it.
 
 Try “Siri, Light Switch scene Sunset” after saving Sunset, or use **Run Scene** in Shortcuts. Scenes live in the app group on this phone. Missing bulbs are skipped and newly paired bulbs are left alone unless included. A scene only recalls settings that were known or explicitly chosen.
 
 ### Capture a Hue scene
 
-Activate a scene in Hue, let the bulbs settle, then close Hue. In Light Switch tap **Capture Hue Scene**. The app reads each saved bulb over Bluetooth without switching it. Review the draft, give it a name and save. This copies a static snapshot, including off states. It cannot copy a moving effect, the Hue gallery or the original scene name. **Create scene** uses previously confirmed values instead.
+Activate a scene in Hue, let the bulbs settle, then close Hue. In Light Switch tap **Scenes → + → Capture Hue Scene**. The app reads each saved bulb over Bluetooth without switching it. Review the draft, give it a name and save. This copies a static snapshot, including off states. It cannot copy a moving effect, the Hue gallery or the original scene name. **Scenes → + → Create scene** uses previously confirmed values instead.
 
 If power is unconfirmed, close Hue and retry near the lamps. The app checks the combined Hue status when a direct power reply is malformed. Copy the debug log if the warning persists.
 
 ### Scene gallery
 
-Open **Scenes → Scene gallery** to search 23 looks from the supplied Hue recording and Arise screenshot. **Set once** applies a look to every saved bulb. Shuffle rotates the palette without changing the room until you tap Set once. **Edit copy** opens an editable draft. Save it to use it with Run Scene or add the saved version to your widget.
+Open **Scenes → Gallery** to search 23 looks from the supplied Hue recording and Arise screenshot. **Set once** applies a look to every saved bulb. Shuffle rotates the palette without changing the room until you tap Set once. **Edit copy** opens an editable draft. Save it to use it with Run Scene or add the saved version to your widget.
 
 The gallery uses video thumbnails, sampled swatches and estimated slider positions. Read uses warm white at 2700 K. Three lamps use the first, middle and last swatches. For an exact static reading from your bulbs use Capture Hue Scene.
 
@@ -70,3 +70,8 @@ The gallery uses video thumbnails, sampled swatches and estimated slider positio
 Add **Light Switch** in small (4 actions), medium (8) or large (16). Replace retired Light colors, Scenes or Actions widgets with this one. In the app, open **Widget layout**, choose a size, remove unwanted actions, add scenes and drag to reorder. Changes save automatically. To override a single widget, hold it and choose **Edit Widget → Actions**. Clear that list to resume using the app layout. Try **On/Off**, **Arise** (Preset), **Sunday Morning** and **Orange**. Arise uses gold, warm white and cream at 100% with no animation. The static presets approximate the images, including extra looks estimated from small picker icons.
 
 To group bulbs, use **… → Rename or set room** on each lamp and enter the same room name. Rooms are local. Where defaults to all lights and limits every tile, including saved scenes and individual power actions. Choose **Selected location** for power actions that should follow Where. Edit unavailable tiles after removing a scene or renaming a room.
+
+
+### Home
+
+Use the power symbol to toggle the group. Drag brightness to turn on all lamps at the same level while keeping each color. Tap Color for the wheel and white temperature. Tap a scene to apply it, the pencil to edit a saved scene, or Gallery to edit a preset copy. Favorites come first. Tap a lamp name to adjust it, its power symbol to toggle it, or its menu for more controls. The gear opens Settings for pairing, widget layout, Siri and diagnostics.

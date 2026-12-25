@@ -5,7 +5,7 @@ import UIKit
 struct LightSwitchApp: App {
     @StateObject private var hue = HueController.shared
     init() { LightShortcuts.updateAppShortcutParameters() }
-    var body: some Scene { WindowGroup { Home(hue: hue) } }
+    var body: some Scene { WindowGroup { Home(hue: hue).preferredColorScheme(.dark).tint(Color.amber) } }
 }
 
 struct Home: View {
@@ -21,47 +21,57 @@ struct Home: View {
     @State private var room = ""
     @State private var removing: Bulb?
 
+    @State private var level: Double?
+    @State private var dragging = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         NavigationStack {
-            List {
-                if !hue.bulbs.isEmpty {
-                    Section {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    HStack {
+                        Text("Light Switch").font(.system(.largeTitle, design: .rounded, weight: .bold))
+                        Spacer()
+                        NavigationLink { settings } label: {
+                            Image(systemName: "gearshape").font(.title3)
+                                .frame(width: 44, height: 44).background(.white.opacity(0.08), in: Circle())
+                        }.accessibilityLabel("Settings")
+                    }
+                    if hue.bulbs.isEmpty {
+                        VStack(spacing: 18) {
+                            LampMark(color: .amber, lit: true, size: 86)
+                            Text("Add your first light").font(.title2.bold())
+                            Text("Turn on the wall switch, close Hue and stay near your bulb.")
+                                .multilineTextAlignment(.center).foregroundStyle(.secondary)
+                            NavigationLink { settings } label: {
+                                Label("Set up lights", systemImage: "plus")
+                                    .font(.headline).padding(.horizontal, 22).padding(.vertical, 14)
+                                    .background(Color.amber, in: Capsule()).foregroundStyle(Color.black)
+                            }
+                        }.frame(maxWidth: .infinity).padding(.vertical, 60)
+                    } else {
                         allLights
-                            .listRowInsets(EdgeInsets())
-                            .listRowBackground(Color.clear)
-                    }
-                    ScenesSection(hue: hue)
-                    NavigationLink {
-                        LayoutEditor(bulbs: hue.bulbs)
-                    } label: {
-                        Label("Widget layout", systemImage: "square.grid.2x2")
-                    }
-                    Section("My lights") {
-                        ForEach(hue.bulbs) { bulb in
-                            bulbRow(bulb)
+                        ScenesSection(hue: hue)
+                        VStack(spacing: 10) {
+                            HStack {
+                                Text("My lights").font(.title2.bold())
+                                Spacer()
+                                NavigationLink { settings } label: {
+                                    Image(systemName: "plus").frame(width: 44, height: 44)
+                                }.accessibilityLabel("Add a light")
+                            }
+                            ForEach(hue.bulbs) { bulb in bulbRow(bulb) }
                         }
                     }
                 }
-                discovery
-                Section {
-                    NavigationLink("Siri & Shortcuts") { SiriGuide() }
-                    NavigationLink("Debug log") { DebugLog() }
-                } footer: { Text("Build \(Diagnostics.build)") }
+                .padding(.horizontal, 20).padding(.vertical, 16)
             }
-            .navigationTitle("Light Switch")
-            .listSectionSpacing(18)
+            .background(Color(red: 0.045, green: 0.048, blue: 0.063))
+            .toolbar(.hidden, for: .navigationBar)
+            .buttonStyle(.plain)
+            .safeAreaInset(edge: .bottom) { status }
             .sheet(item: $editor) { item in
                 LightEditor(hue: hue, id: item.id, title: item.title, draft: item.draft)
-            }
-            .safeAreaInset(edge: .bottom) {
-                if hue.busy || (!hue.message.isEmpty && !hue.message.hasSuffix(" confirmed")) {
-                    HStack {
-                        if hue.busy { ProgressView() }
-                        Text(hue.message).font(.footnote).lineLimit(4)
-                        Spacer()
-                        if hue.busy && !hue.running { Button("Stop") { hue.cancel() } }
-                    }.padding().background(.regularMaterial)
-                }
             }
             .alert("Lamp details", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } }), presenting: editing) { bulb in
                 TextField("Name", text: $name)
@@ -72,74 +82,159 @@ struct Home: View {
             .confirmationDialog("Remove from Light Switch?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { bulb in
                 Button("Remove \(bulb.name)", role: .destructive) { hue.edit(bulb, name: nil) }
             }
+            .onChange(of: hue.running) { _, running in if !running && !dragging { level = nil } }
             .onAppear { Diagnostics.log("App view appeared") }
         }
     }
 
-    private var allLights: some View {
-        let active = hue.bulbs.filter(\.isOn)
-        let color = active.first?.glow ?? Color.amber
-        return VStack(alignment: .leading, spacing: 20) {
+    @ViewBuilder private var status: some View {
+        if hue.busy || (!hue.message.isEmpty && !hue.message.hasSuffix(" confirmed")) {
             HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("All lights").font(.title2.bold())
-                    Text("\(active.count) of \(hue.bulbs.count) on").font(.subheadline).foregroundStyle(.white.opacity(0.75))
-                }
+                if hue.busy { ProgressView() }
+                Text(hue.message).font(.footnote).lineLimit(4)
                 Spacer()
-                HStack(spacing: -7) {
-                    ForEach(hue.bulbs.prefix(5)) { bulb in
-                        Circle().fill(bulb.isOn ? bulb.glow : Color.gray)
-                            .frame(width: 24, height: 24)
-                            .overlay(Circle().stroke(Color.ink, lineWidth: 2))
-                    }
+                if hue.busy && !hue.running { Button("Stop") { hue.cancel() } }
+            }.padding().background(.regularMaterial)
+        }
+    }
+
+    private var settings: some View {
+        List {
+            discovery
+            Section("Personalize") {
+                NavigationLink { LayoutEditor(bulbs: hue.bulbs) } label: {
+                    Label("Widget layout", systemImage: "square.grid.2x2")
+                }
+                NavigationLink { SiriGuide() } label: {
+                    Label("Siri & Shortcuts", systemImage: "waveform")
                 }
             }
-            actions("all")
-            Button {
-                editor = EditorTarget(id: "all", title: "All lights", draft: active.first?.editorLook ?? hue.bulbs.first?.editorLook ?? LightLook())
-            } label: {
-                Label("Color & brightness", systemImage: "slider.horizontal.3")
-                    .frame(maxWidth: .infinity).padding(.vertical, 10)
-                    .background(.white.opacity(0.13), in: Capsule())
-            }.buttonStyle(.plain).disabled(hue.busy)
+            Section {
+                NavigationLink { DebugLog() } label: {
+                    Label("Debug log", systemImage: "stethoscope")
+                }
+            } footer: { Text("Light Switch  ·  Build \(Diagnostics.build)") }
+        }.navigationTitle("Settings")
+            .safeAreaInset(edge: .bottom) { status }
+    }
+
+    private var allLights: some View {
+        let active = hue.bulbs.filter(\.isOn)
+        let lit = !active.isEmpty
+        let glow = active.first?.glow ?? Color.amber
+        let second = active.last?.glow ?? glow
+        let levels = active.compactMap(\.brightness)
+        let mean = levels.reduce(0,+) / Double(max(1, levels.count))
+        let value = level ?? (levels.isEmpty ? 1 : mean)
+        let label = level != nil ? "Setting \(Int(value))%" :
+            (!lit ? "Off" : (levels.count != active.count ? "—" :
+                (Set(levels).count > 1 ? "Mixed" : "\(Int(mean.rounded()))%")))
+        return VStack(spacing: 20) {
+            HStack {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("All lights").font(.system(.title, design: .rounded, weight: .bold))
+                    HStack(spacing: 6) {
+                        Circle().fill(lit ? glow : .gray).frame(width: 7, height: 7)
+                        Text("\(active.count) of \(hue.bulbs.count) on").font(.subheadline.weight(.medium))
+                    }.foregroundStyle(.white.opacity(0.8))
+                }
+                Spacer()
+                power("all", title: "all lights", lit: lit, color: glow, size: 68)
+            }
+            HStack(spacing: 12) {
+                Image(systemName: "sun.max.fill").foregroundStyle(.white)
+                Slider(value: Binding(get: { value }, set: { newValue in
+                    level = newValue
+                    hue.editLive(id: "all", look: LightLook(brightness: newValue), changes: .level)
+                }), in: 1...100, step: 1, onEditingChanged: { editing in
+                    dragging = editing
+                    if !editing && !hue.running { level = nil }
+                })
+                .tint(.white).accessibilityLabel("All lights brightness")
+                .accessibilityHint("Turns on all lights and keeps their colors")
+                Text(label).font(.subheadline.weight(.semibold).monospacedDigit())
+                    .contentTransition(.numericText()).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            HStack(spacing: 8) {
+                Button {
+                    editor = EditorTarget(id: "all", title: "All lights",
+                                          draft: active.first?.editorLook ?? hue.bulbs.first?.editorLook ?? LightLook())
+                } label: {
+                    HStack(spacing: 8) {
+                        Circle().fill(AngularGradient(colors: [.pink,.orange,.yellow,.mint,.cyan,.purple,.pink], center: .center))
+                            .frame(width: 20, height: 20)
+                        Text("Color")
+                    }.padding(.horizontal, 16).frame(height: 44).background(.white.opacity(0.12), in: Capsule())
+                }
+                Spacer()
+                ForEach(["On","Off"], id: \.self) { title in
+                    Button(title) { Task { await hue.run(title == "On" ? .on : .off) } }
+                        .frame(minWidth: 54, minHeight: 44).background(.white.opacity(0.1), in: Capsule())
+                        .accessibilityLabel("Turn all lights \(title)")
+                }
+            }.font(.subheadline.bold()).disabled(hue.busy)
         }
-        .foregroundStyle(.white).padding(20)
-        .background(RadialGradient(colors: [color.opacity(0.36), .clear], center: .topTrailing, startRadius: 0, endRadius: 245))
-        .background(Color.ink).clipShape(RoundedRectangle(cornerRadius: 26))
+        .padding(22)
+        .background {
+            ZStack {
+                Color(red: 0.105, green: 0.11, blue: 0.145)
+                RadialGradient(colors: [second.opacity(lit ? 0.29 : 0.04), .clear],
+                               center: .bottomLeading, startRadius: 0, endRadius: 245)
+                RadialGradient(colors: [glow.opacity(lit ? 0.52 : 0.08), .clear],
+                               center: .topTrailing, startRadius: 0, endRadius: 295)
+            }.animation(reduceMotion ? nil : .easeOut(duration: 0.35), value: active.map(\.glow))
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 32))
+        .overlay(RoundedRectangle(cornerRadius: 32).stroke(.white.opacity(0.13)))
+    }
+
+    private func power(_ id: String, title: String, lit: Bool, color: Color, size: CGFloat) -> some View {
+        Button { Task { await hue.run(.toggle, id: id) } } label: {
+            Image(systemName: "power").font(.system(size: size * 0.42, weight: .semibold))
+                .foregroundStyle(lit ? Color.black : .white)
+                .frame(width: size, height: size)
+                .background(lit ? color : .white.opacity(0.09), in: Circle())
+                .overlay(Circle().stroke(.white.opacity(0.22)))
+                .shadow(color: lit ? color.opacity(0.32) : .clear, radius: size * 0.22)
+        }
+        .disabled(hue.busy)
+        .accessibilityLabel("Toggle \(title)")
+        .accessibilityValue(lit ? "On" : "Off")
     }
 
     private func bulbRow(_ bulb: Bulb) -> some View {
         let title = bulb.label(in: hue.bulbs)
-        return VStack(spacing: 12) {
-            HStack {
-                Button {
-                    editor = EditorTarget(id: bulb.id.uuidString, title: title, draft: bulb.editorLook)
-                } label: {
-                    HStack(spacing: 12) {
-                        LampMark(color: bulb.glow, lit: bulb.isOn)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(title).font(.headline).lineLimit(1)
-                            HStack(spacing: 4) {
-                                Text(bulb.isOn ? "On" : "Off")
-                                if bulb.isOn, let brightness = bulb.brightness { Text("· \(Int(brightness.rounded()))%") }
-                                Text("·")
-                                Text(bulb.confirmed, style: .time)
-                            }.font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Image(systemName: "slider.horizontal.3").foregroundStyle(.secondary)
-                    }.contentShape(Rectangle())
-                }.buttonStyle(.plain).disabled(hue.busy).accessibilityHint("Adjust color and brightness")
-                Menu {
-                    Button("Rename or set room") { name = bulb.name; room = bulb.room ?? ""; editing = bulb }
-                    Button("Check power") { hue.control(bulb, nil) }
-                    Button("Remove", role: .destructive) { removing = bulb }
-                } label: {
-                    Image(systemName: "ellipsis.circle").font(.title2).frame(width: 36, height: 44)
-                }.disabled(hue.busy).accessibilityLabel("Manage \(title)")
-            }
-            actions(bulb.id.uuidString)
-        }.padding(.vertical, 6)
+        let id = bulb.id.uuidString
+        return HStack(spacing: 10) {
+            Button {
+                editor = EditorTarget(id: id, title: title, draft: bulb.editorLook)
+            } label: {
+                HStack(spacing: 12) {
+                    LampMark(color: bulb.glow, lit: bulb.isOn)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(title).font(.headline).lineLimit(1)
+                        HStack(spacing: 4) {
+                            Text(bulb.isOn ? "On" : "Off")
+                            if bulb.isOn, let brightness = bulb.brightness { Text("· \(Int(brightness.rounded()))%") }
+                            Text("·")
+                            Text(bulb.confirmed, style: .time)
+                        }.font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.75)
+                    }
+                    Spacer(minLength: 0)
+                }.contentShape(Rectangle())
+            }.disabled(hue.busy).accessibilityHint("Adjust color and brightness")
+            Menu {
+                Button("Turn on") { Task { await hue.run(.on, id: id) } }
+                Button("Turn off") { Task { await hue.run(.off, id: id) } }
+                Button("Rename or set room") { name = bulb.name; room = bulb.room ?? ""; editing = bulb }
+                Button("Check power") { hue.control(bulb, nil) }
+                Button("Remove", role: .destructive) { removing = bulb }
+            } label: {
+                Image(systemName: "ellipsis").frame(width: 44, height: 44).foregroundStyle(.secondary)
+            }.disabled(hue.busy).accessibilityLabel("Manage \(title)")
+            power(id, title: title, lit: bulb.isOn, color: bulb.glow, size: 44)
+        }
+        .padding(15).background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 23))
     }
 
     private var discovery: some View {
@@ -162,22 +257,6 @@ struct Home: View {
         }
     }
 
-    private func actions(_ id: String) -> some View {
-        HStack(spacing: 8) {
-            powerButton(.on, "On", id)
-            powerButton(.off, "Off", id)
-            powerButton(.toggle, "Toggle", id)
-        }.disabled(hue.busy)
-    }
-
-    private func powerButton(_ command: PowerAction, _ title: String, _ id: String) -> some View {
-        Button { Task { await hue.run(command, id: id) } } label: {
-            Text(title).font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.75)
-                .frame(maxWidth: .infinity, minHeight: 42)
-                .foregroundStyle(command == .on ? Color.ink : (id == "all" ? .white : .primary))
-                .background(command == .on ? Color.amber : Color.gray.opacity(0.20), in: Capsule())
-        }.buttonStyle(.plain)
-    }
 }
 
 struct DebugLog: View {

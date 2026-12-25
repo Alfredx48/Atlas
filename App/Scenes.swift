@@ -9,48 +9,70 @@ struct ScenesSection: View {
     @State private var error = ""
 
     var body: some View {
-        Section {
-            if !scenes.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 12) {
-                        ForEach(scenes) { scene in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Button {
-                                    Task { await hue.run(.on, scene: scene) }
-                                } label: {
-                                    SceneSwatch(scene: scene).frame(width: 132, height: 78)
-                                }.buttonStyle(.plain).disabled(hue.busy)
-                                HStack {
-                                    if scene.favorite { Image(systemName: "star.fill").foregroundStyle(.orange) }
-                                    Spacer()
-                                    Button("Edit") { editing = scene }.buttonStyle(.borderless)
-                                }.font(.caption.bold()).frame(width: 126)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Scenes").font(.title2.bold())
+                Spacer()
+                NavigationLink {
+                    SceneGallery(hue: hue, scenes: $scenes)
+                } label: {
+                    HStack(spacing: 5) {
+                        Text("Gallery")
+                        Image(systemName: "chevron.right").font(.caption.bold())
+                    }.font(.subheadline.bold()).foregroundStyle(Color.amber).frame(height: 44)
+                }.disabled(hue.busy || !error.isEmpty)
+                Menu {
+                    Button {
+                        editing = LightScene(lamps: hue.bulbs.map(SceneLamp.init))
+                    } label: { Label("Create scene", systemImage: "sparkles") }
+                    Button {
+                        Task {
+                            if await hue.run(.on, capture: true) {
+                                editing = LightScene(lamps: hue.bulbs.map(SceneLamp.init))
                             }
                         }
-                    }
-                }
+                    } label: { Label("Capture Hue Scene", systemImage: "camera.aperture") }
+                } label: {
+                    Image(systemName: "plus").frame(width: 44, height: 44)
+                        .background(.white.opacity(0.08), in: Circle())
+                }.accessibilityLabel("Add a scene").disabled(hue.busy || !error.isEmpty)
             }
-            NavigationLink {
-                SceneGallery(hue: hue, scenes: $scenes)
-            } label: {
-                Label("Scene gallery", systemImage: "photo.stack")
-                Spacer()
-                Text("\(GalleryRecipe.all.count)").foregroundStyle(.secondary)
-            }.disabled(hue.busy || !error.isEmpty)
-            Button { editing = LightScene(lamps: hue.bulbs.map(SceneLamp.init)) } label: {
-                Label("Create scene", systemImage: "sparkles")
-            }.disabled(hue.busy || !error.isEmpty)
-            Button {
-                Task {
-                    if await hue.run(.on, capture: true) {
-                        editing = LightScene(lamps: hue.bulbs.map(SceneLamp.init))
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 12) {
+                    ForEach(scenes.filter(\.favorite) + scenes.filter { !$0.favorite }) { scene in
+                        let palette = scene.lamps.map { $0.on ? ($0.tone?.color ?? Color.amber) : Color.gray }
+                        ZStack(alignment: .topTrailing) {
+                            Button {
+                                Task { await hue.run(.on, scene: scene) }
+                            } label: {
+                                card(scene.name, palette: palette) {
+                                    LinearGradient(colors: palette, startPoint: .topLeading, endPoint: .bottomTrailing)
+                                    if scene.favorite {
+                                        Image(systemName: "star.fill").font(.caption)
+                                            .shadow(radius: 4).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(14)
+                                    }
+                                }
+                            }.disabled(hue.busy)
+                            Button { editing = scene } label: {
+                                Image(systemName: "pencil").font(.subheadline.bold())
+                                    .frame(width: 30, height: 30).background(.black.opacity(0.48), in: Circle())
+                                    .frame(width: 44, height: 44)
+                            }.accessibilityLabel("Edit \(scene.name)")
+                        }
                     }
-                }
-            } label: {
-                Label("Capture Hue Scene", systemImage: "camera.aperture")
-            }.disabled(hue.busy || !error.isEmpty)
+                    ForEach(GalleryRecipe.all) { recipe in
+                        Button {
+                            Task { await hue.run(.on, scene: recipe.scene(for: hue.bulbs)) }
+                        } label: {
+                            card(recipe.name, palette: recipe.colors.indices.map { recipe.look(at: $0).color }) {
+                                Image("gallery\(recipe.id)").resizable().scaledToFill()
+                            }
+                        }.disabled(hue.busy)
+                    }
+                }.scrollTargetLayout()
+            }.scrollTargetBehavior(.viewAligned).scrollClipDisabled()
             if !error.isEmpty { Text(error).font(.footnote) }
-        } header: { Text("Scenes") }
+        }
         .onAppear {
             do { scenes = try LightScene.read() }
             catch { self.error = "Couldn’t read saved scenes." }
@@ -58,6 +80,26 @@ struct ScenesSection: View {
         .sheet(item: $editing) { scene in
             SceneEditor(draft: scene, bulbs: hue.bulbs, scenes: $scenes)
         }
+    }
+    private func card<Artwork: View>(_ name: String, palette: [Color], @ViewBuilder artwork: () -> Artwork) -> some View {
+        Color.ink.frame(width: 152, height: 140)
+            .overlay { artwork() }
+            .overlay(LinearGradient(colors: [.clear, .black.opacity(0.08), .black.opacity(0.87)],
+                                    startPoint: .top, endPoint: .bottom))
+            .overlay(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack(spacing: -2) {
+                        ForEach(Array(palette.prefix(5).enumerated()), id: \.offset) { _, color in
+                            Circle().fill(color).frame(width: 12, height: 12)
+                                .overlay(Circle().stroke(.white.opacity(0.48), lineWidth: 0.7))
+                        }
+                    }
+                    Text(name).font(.headline).lineLimit(2).minimumScaleFactor(0.8)
+                }.padding(14)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 22))
+            .overlay(RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(0.14)))
+            .accessibilityElement(children: .ignore).accessibilityLabel(name)
     }
 }
 
