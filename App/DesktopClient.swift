@@ -64,7 +64,19 @@ enum DesktopClient {
 
     static func send(_ request: DesktopRequest, host: String, key: Data) async throws -> DesktopState {
         guard NetworkLight.privateAddress(host) || NetworkLight.tailscaleAddress(host), key.count == 16 else { throw LinkError.address }
-        let connection = NWConnection(host: NWEndpoint.Host(host), port: 47821, using: .tcp)
+        let prefersAlternate = UserDefaults.standard.bool(forKey: "desktopAlternatePort")
+        do {
+            return try await exchange(request, host: host, key: key, alternate: prefersAlternate)
+        } catch ConnectionError.noChallenge {
+            try Task.checkCancellation()
+            return try await exchange(request, host: host, key: key, alternate: !prefersAlternate)
+        }
+    }
+
+    private enum ConnectionError: Error { case noChallenge }
+
+    private static func exchange(_ request: DesktopRequest, host: String, key: Data, alternate: Bool) async throws -> DesktopState {
+        let connection = NWConnection(host: NWEndpoint.Host(host), port: alternate ? 43821 : 47821, using: .tcp)
         let queue = DispatchQueue(label: "Glowharp.Desktop")
         connection.start(queue: queue)
         let timeout = DispatchWorkItem { connection.cancel() }
@@ -84,7 +96,11 @@ enum DesktopClient {
         }
 
         let secret = SymmetricKey(data: key)
-        let challenge = try await receive(32)
+        // Fail over only before sending a command. A lost reply must never repeat a write.
+        let challenge: Data
+        do { challenge = try await receive(32) }
+        catch { throw ConnectionError.noChallenge }
+        try Task.checkCancellation()
         let box = try AES.GCM.seal(JSONEncoder().encode(request), using: secret, authenticating: challenge)
         guard let packet = box.combined, packet.count <= 4096 else { throw LinkError.address }
         var frame = withUnsafeBytes(of: UInt32(packet.count).bigEndian) { Data($0) }
@@ -104,6 +120,8 @@ enum DesktopClient {
         guard (29...1048576).contains(size) else { throw LinkError.response }
         let reply = try await receive(size)
         let data = try AES.GCM.open(AES.GCM.SealedBox(combined: reply), using: secret, authenticating: packet.prefix(12))
-        return try JSONDecoder().decode(DesktopState.self, from: data)
+        let result = try JSONDecoder().decode(DesktopState.self, from: data)
+        UserDefaults.standard.set(alternate, forKey: "desktopAlternatePort")
+        return result
     }
 }
