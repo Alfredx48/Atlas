@@ -1,0 +1,11 @@
+#!/bin/bash
+set -euo pipefail
+
+# Use the same universal XcodeGen release on both Mac architectures.
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+curl --fail --silent --show-error --location --retry 3 \
+  https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o "$dir/xcodegen.zip"
+(cd "$dir" && echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip' | shasum -a 256 -c -)
+ditto -x -k "$dir/xcodegen.zip" "$dir"
+"$dir/xcodegen/bin/xcodegen" generate
