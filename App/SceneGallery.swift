@@ -68,7 +68,12 @@ struct SceneGallery: View {
             }
                 .overlay(LinearGradient(colors: [.clear, .black.opacity(0.78)], startPoint: .center, endPoint: .bottom))
                 .overlay(alignment: .bottomLeading) {
-                    Text(recipe.name).font(.title2.bold()).foregroundStyle(.white).padding()
+                    HStack {
+                        if hue.activeScene?.key == "preset-\(recipe.id)" {
+                            Image(systemName: "checkmark.circle.fill").accessibilityLabel("Active")
+                        }
+                        Text(recipe.name)
+                    }.font(.title2.bold()).foregroundStyle(.white).padding()
                 }
                 .accessibilityLabel(recipe.name)
             VStack(spacing: 12) {
@@ -96,7 +101,7 @@ struct SceneGallery: View {
                         selected = recipe.id
                         applying = true
                         Task {
-                            _ = await hue.run(.on, scene: scene)
+                            _ = await hue.run(.on, scene: scene, sceneKey: "preset-\(recipe.id)")
                             applying = false
                         }
                     } label: {

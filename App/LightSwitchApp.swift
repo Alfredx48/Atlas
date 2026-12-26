@@ -32,6 +32,8 @@ struct Home: View {
         let title: String
         let draft: LightLook
     }
+    @Environment(\.scenePhase) private var phase
+    @State private var refreshedOnEntry = false
     @State private var pendingPower: PowerAction?
     @State private var showPro = false
     @ObservedObject private var store = ProStore.shared
@@ -110,6 +112,11 @@ struct Home: View {
             .onAppear { Diagnostics.log("App view appeared") }
         }
         .sheet(isPresented: $showPro) { ProSheet() }
+        .task(id: phase) {
+            guard phase == .active, !refreshedOnEntry else { return }
+            refreshedOnEntry = true
+            await refresh()
+        }
         .task {
             if let marker = Diagnostics.directory?.appendingPathComponent("artwork-build"),
                (try? String(contentsOf: marker, encoding: .utf8)) != Diagnostics.build {

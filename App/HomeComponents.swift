@@ -46,11 +46,22 @@ struct PowerIcon: View {
     }
 }
 
+struct ActiveSceneLabel: View {
+    let name: String
+
+    var body: some View {
+        Label(name, systemImage: "checkmark.circle.fill")
+            .font(.subheadline.weight(.semibold)).foregroundStyle(Color.amber)
+            .accessibilityLabel("Active scene: \(name)")
+    }
+}
+
 struct SceneCard<Artwork: View>: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let name: String
     let palette: [Color]
     let feedback: String?
+    var selected = false
     @ViewBuilder let artwork: () -> Artwork
 
     var body: some View {
@@ -76,7 +87,9 @@ struct SceneCard<Artwork: View>: View {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 22))
-            .overlay(RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(0.14)))
+            .overlay(RoundedRectangle(cornerRadius: 22)
+                .strokeBorder(selected ? Color.amber : .white.opacity(0.14), lineWidth: selected ? 3 : 1))
+            .accessibilityAddTraits(selected ? .isSelected : [])
             .accessibilityElement(children: .ignore).accessibilityLabel(name)
     }
 }

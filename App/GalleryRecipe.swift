@@ -79,13 +79,16 @@ struct GalleryRecipe: Identifiable {
                          saturation: peak == 0 ? 0 : span/peak, brightness: Double(percent))
     }
 
+    func lampLook(_ index: Int, count: Int, offset: Int = 0) -> LightLook {
+        let span = max(1, min(colors.count, count))
+        let position = Double(index % span) / Double(max(1, span - 1))
+        let slot = Int((position * Double(colors.count - 1)).rounded())
+        return look(at: (slot + offset) % colors.count)
+    }
+
     func scene(for bulbs: [Bulb], offset: Int = 0) -> LightScene {
-        // Spread a small room across the full palette. Repeat it in larger rooms.
-        let count = min(colors.count, bulbs.count)
         let lamps = bulbs.enumerated().map { i, bulb -> SceneLamp in
-            let position = Double(i % count) / Double(max(1, count - 1))
-            let slot = Int((position * Double(colors.count - 1)).rounded())
-            let value = look(at: (slot + offset) % colors.count)
+            let value = lampLook(i, count: bulbs.count, offset: offset)
             var lamp = SceneLamp(bulb)
             lamp.on = true
             lamp.tone = value

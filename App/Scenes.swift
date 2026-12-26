@@ -51,6 +51,7 @@ struct ScenesSection: View {
                         .background(.white.opacity(0.08), in: Circle())
                 }.accessibilityLabel("Add a scene").disabled(hue.busy || !error.isEmpty)
             }
+            if let match = hue.activeScene { ActiveSceneLabel(name: match.name) }
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 12) {
                     ForEach(scenes.filter(\.favorite) + scenes.filter { !$0.favorite }) { scene in
@@ -102,7 +103,7 @@ struct ScenesSection: View {
         feedback = "Setting…"
         let count = hue.bulbs.filter { bulb in scene.lamps.contains { $0.id == bulb.id } }.count
         Task { @MainActor in
-            let ok = await hue.run(.on, scene: scene)
+            let ok = await hue.run(.on, scene: scene, sceneKey: key)
             feedback = ok ? "Set" : "\(min(count, hue.confirmedCount)) of \(count) set"
             try? await Task.sleep(for: .seconds(2))
             if feedbackID == key && feedback != "Setting…" { feedbackID = "" }
@@ -110,7 +111,7 @@ struct ScenesSection: View {
     }
 
     private func card<Artwork: View>(_ name: String, key: String, palette: [Color], @ViewBuilder artwork: @escaping () -> Artwork) -> some View {
-        SceneCard(name: name, palette: palette, feedback: key == feedbackID ? feedback : nil, artwork: artwork)
+        SceneCard(name: name, palette: palette, feedback: key == feedbackID ? feedback : nil, selected: hue.activeScene?.key == key, artwork: artwork)
     }
 }
 

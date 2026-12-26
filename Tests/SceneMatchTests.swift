@@ -1,0 +1,31 @@
+import Foundation
+
+func testSceneMatch() {
+    let suite = "Glowharp.SceneTests." + UUID().uuidString
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    typealias Reading = SceneMatch.Reading
+    func lights(_ id: Int) -> [Reading] {
+        let recipe = GalleryRecipe.all.first { $0.id == id }!
+        return (0..<3).map { i in
+            Reading(on: true, level: recipe.percent, tone: recipe.lampLook(i, count: 3).tone)
+        }
+    }
+    let rose = lights(1)
+    let neon = lights(18)
+    precondition(rose[0].level == neon[0].level)
+    precondition(SceneMatch.resolve(Array(rose.reversed()), defaults: defaults)?.key == "preset-1")
+    let selected = SceneMatch.resolve(rose, applied: ("pc-custom", "Custom"), defaults: defaults)!
+    precondition(SceneMatch.resolve([rose[2],rose[0],rose[1]], defaults: defaults)?.name == "Custom")
+    precondition(SceneMatch.resolve(neon, defaults: defaults)?.key == "preset-18")
+    precondition(!selected.matches([rose[0],rose[0],rose[2]]))
+    precondition(!selected.matches(Array(rose.dropLast())))
+    precondition(!selected.matches([rose[0],rose[1],Reading(on: true, level: 50, tone: nil)]))
+    precondition(!selected.matches([rose[0],rose[1],Reading(on: false, level: 50, tone: rose[2].tone)]))
+    precondition(SceneMatch.resolve([Reading(on: false, level: nil, tone: nil)], defaults: defaults) == nil)
+    let white = lights(6)
+    precondition(SceneMatch.resolve(white, applied: ("preset-6", "Page Light"), defaults: defaults) != nil)
+    precondition(SceneMatch.resolve(white.map { Reading(on: true, level: 99, tone: $0.tone) }, defaults: defaults)?.key == "preset-6")
+    precondition(SceneMatch.resolve(white.map { Reading(on: true, level: 43, tone: $0.tone) }, defaults: defaults) == nil)
+    print("Scene recognition and cross-mode recall passed")
+}

@@ -9,6 +9,12 @@ struct DesktopState: Decodable {
         let on: Bool?
         let level: Int?
         let failed: Bool
+        let tone: Data?
+
+        var look: LightLook? {
+            guard let tone else { return nil }
+            return HueStatus.capture(level: UInt8(max(1, min(254, Double(level ?? 100) * 2.54))), tone: tone)
+        }
     }
     struct Recipe: Decodable, Identifiable {
         let id: Int

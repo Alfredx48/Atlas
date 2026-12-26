@@ -3,6 +3,7 @@ import SwiftUI
 struct DesktopScenes: View {
     let snapshot: DesktopState
     let title: String
+    let activeScene: SceneMatch?
     let apply: (String, String) -> Void
     @State private var search = ""
     @State private var collection = "All scenes"
@@ -27,6 +28,7 @@ struct DesktopScenes: View {
                     }.font(.subheadline.bold()).foregroundStyle(Color.amber).frame(minHeight: 44)
                 }
             }
+            if let activeScene { ActiveSceneLabel(name: activeScene.name) }
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 12) {
                     savedCards(snapshot.scenes)
@@ -70,7 +72,7 @@ struct DesktopScenes: View {
     private func savedCards(_ names: [String]) -> some View {
         ForEach(names, id: \.self) { name in
             Button { apply("scene", name) } label: {
-                SceneCard(name: name, palette: [], feedback: nil) {
+                SceneCard(name: name, palette: [], feedback: nil, selected: activeScene?.key == "pc-\(name)") {
                     LinearGradient(colors: [.amber.opacity(0.65), .ink], startPoint: .topLeading, endPoint: .bottomTrailing)
                     Image(systemName: "bookmark.fill").font(.title2)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding()
@@ -83,7 +85,7 @@ struct DesktopScenes: View {
         let recipe = Self.artwork[item.id]
         let palette: [Color] = recipe.map { look in look.colors.indices.map { look.look(at: $0).color } } ?? [.amber, .ink]
         return Button { apply("recipe", String(item.id)) } label: {
-            SceneCard(name: item.name, palette: palette, feedback: nil) {
+            SceneCard(name: item.name, palette: palette, feedback: nil, selected: activeScene?.key == "preset-\(item.id)") {
                 if Self.photos.contains(item.id) {
                     Image("gallery\(item.id)").resizable().scaledToFill()
                 } else {

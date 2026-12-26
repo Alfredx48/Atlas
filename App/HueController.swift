@@ -77,7 +77,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     }
 
     @MainActor
-    func run(_ action: PowerAction, id: String = "all", looks: [UUID: LightLook] = [:], changes: LookFields = .both, scene: LightScene? = nil, capture: Bool = false, scope: Set<UUID>? = nil) async -> Bool {
+    func run(_ action: PowerAction, id: String = "all", looks: [UUID: LightLook] = [:], changes: LookFields = .both, scene: LightScene? = nil, sceneKey: String? = nil, capture: Bool = false, scope: Set<UUID>? = nil) async -> Bool {
         guard !busy else { Diagnostics.log("Another operation is running"); return false }
         let plan = Dictionary((scene?.lamps ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let selected = bulbs.filter { bulb in
@@ -86,6 +86,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
             return id == "all" || bulb.id.uuidString == id
         }
         guard !selected.isEmpty else { report("Add a bulb or choose a saved light."); return false }
+        activeScene = nil
         confirmedCount = 0
         stopping = false
         running = true
@@ -148,6 +149,13 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
             WidgetStatus.update(failed: false)
             return false
         }
+        if failures.isEmpty && unreachable.isEmpty && edits.isEmpty {
+            var applied: (key: String, name: String)?
+            if let scene, selected.count == bulbs.count {
+                applied = (sceneKey ?? scene.id.uuidString, scene.name)
+            }
+            activeScene = SceneMatch.resolve(SceneMatch.readings(bulbs), applied: applied)
+        }
         if edits.isEmpty {
             report(failures.isEmpty ? (selected.count == 1 ? "Light confirmed" : "\(selected.count) lights confirmed") : failures.joined(separator: "\n"))
             WidgetStatus.update(failed: !failures.isEmpty)
@@ -193,6 +201,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
 
     enum Stage { case idle, starting, scanning, connecting, services, characteristic, reading, waiting, writing, verifying, settingWrite, settingRead, snapshot, retry }
     @Published private(set) var stage: Stage = .idle
+    @Published private(set) var activeScene: SceneMatch?
     @Published private(set) var bulbs = Bulb.loadAll()
     @Published private(set) var nearby: [Nearby] = []
     @Published private(set) var message = ""
@@ -271,6 +280,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         }
         do {
             try Bulb.save(updated)
+            if name == nil { activeScene = nil }
             bulbs = updated
             WidgetStatus.update(failed: false)
             if name == nil, let link = bulb.network, link.kind == .home { LightToken.remove(link) }
@@ -697,6 +707,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
             current[index] = confirmed
         } else { current.append(confirmed) }
         try Bulb.save(current)
+        activeScene = nil
         bulbs = current
         nearby.removeAll { $0.id == confirmed.id }
     }
@@ -812,6 +823,7 @@ extension HueController {
             if link.kind == .home { LightToken.remove(link) }
             throw error
         }
+        activeScene = nil
         bulbs = updated
         WidgetStatus.update(failed: false)
     }

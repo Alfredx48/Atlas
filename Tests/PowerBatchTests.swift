@@ -4,6 +4,7 @@ import Foundation
 struct PowerBatchTests {
     static func main() {
         try! testNetworkLights()
+        testSceneMatch()
         let a = UUID(), b = UUID(), c = UUID()
         for requested in [true, false] {
             for observed in [true, false] {

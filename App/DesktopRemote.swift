@@ -11,6 +11,8 @@ struct DesktopRemote: View {
     @State private var uncertain = false
     @State private var code = ""
     @State private var state: DesktopState?
+    @State private var activeScene: SceneMatch?
+    @State private var needsRefresh = true
     @State private var busy = false
     @State private var notice = ""
 
@@ -54,7 +56,7 @@ struct DesktopRemote: View {
             guard phase == .active else { return }
             while !Task.isCancelled {
                 await checkConnection()
-                do { try await Task.sleep(for: .seconds(reconnecting ? 6 : 20)) }
+                do { try await Task.sleep(for: .seconds(reconnecting || needsRefresh ? 6 : 20)) }
                 catch { return }
             }
         }
@@ -77,6 +79,8 @@ struct DesktopRemote: View {
                                 savedAddress = ""
                                 try? DesktopClient.remember(nil)
                                 state = nil
+                                activeScene = nil
+                                needsRefresh = true
                                 notice = ""
                                 address = ""
                                 showSettings = false
@@ -152,7 +156,7 @@ struct DesktopRemote: View {
     }
 
     private func scenes(_ snapshot: DesktopState, title: String, id: String?) -> some View {
-        DesktopScenes(snapshot: snapshot, title: title) { action, value in
+        DesktopScenes(snapshot: snapshot, title: title, activeScene: id == nil ? activeScene : nil) { action, value in
             send(action, target: id, scene: value)
         }.disabled(busy || reconnecting)
     }
@@ -164,13 +168,14 @@ struct DesktopRemote: View {
 
     private func panel(_ lamps: [DesktopState.Lamp], title: String, id: String?) -> some View {
         let active = lamps.filter { $0.on == true }
+        let glow = active.first?.look?.color ?? Color.amber
         let missing = lamps.filter(\.failed).count
         return VStack(spacing: 20) {
             adaptiveRow {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(title).font(.system(.title, design: .rounded, weight: .bold)).accessibilityAddTraits(.isHeader)
                     HStack(spacing: 6) {
-                        Circle().fill(active.isEmpty ? Color.gray : .amber).frame(width: 7, height: 7)
+                        Circle().fill(active.isEmpty ? Color.gray : glow).frame(width: 7, height: 7)
                         Text(id == nil ? "\(active.count) of \(lamps.count) on" : status(lamps[0]))
                             .font(.subheadline.weight(.medium))
                     }.foregroundStyle(.white.opacity(0.8))
@@ -180,20 +185,20 @@ struct DesktopRemote: View {
                     Text("Last known on PC").font(.caption).foregroundStyle(.white.opacity(0.78))
                 }
                 if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-                power(id, title: title, lit: !active.isEmpty, size: 64)
+                power(id, title: title, lit: !active.isEmpty, color: glow, size: 64)
             }
             DesktopBrightness(levels: active.compactMap(\.level), count: active.count, title: title,
                               pending: pendingLevel?.target == id ? pendingLevel?.level : nil) {
                 send("level", target: id, level: $0)
             }
         }
-        .modifier(LightPanelStyle(lit: !active.isEmpty, glow: .amber, second: .amber))
+        .modifier(LightPanelStyle(lit: !active.isEmpty, glow: glow, second: active.last?.look?.color ?? glow))
         .disabled(busy || reconnecting)
     }
 
-    private func power(_ id: String?, title: String, lit: Bool, size: CGFloat) -> some View {
+    private func power(_ id: String?, title: String, lit: Bool, color: Color, size: CGFloat) -> some View {
         Button { send(lit ? "off" : "on", target: id) } label: {
-            PowerIcon(lit: lit, color: .amber, size: size, pending: pendingPower == (id ?? "all"))
+            PowerIcon(lit: lit, color: color, size: size, pending: pendingPower == (id ?? "all"))
         }.buttonStyle(.plain)
         .contextMenu {
             Button("Turn off") { send("off", target: id) }
@@ -207,10 +212,11 @@ struct DesktopRemote: View {
 
     private func row(_ lamp: DesktopState.Lamp) -> some View {
         let lit = lamp.on == true
+        let glow = lamp.look?.color ?? Color.amber
         return adaptiveRow {
             NavigationLink(value: lamp.id) {
                 HStack(spacing: 12) {
-                    LampMark(color: lit ? .amber : .secondary, lit: lit)
+                    LampMark(color: lit ? glow : .secondary, lit: lit)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(lamp.name).font(.headline)
                         Text(status(lamp)).font(.caption).foregroundStyle(lamp.failed ? Color.amber : .secondary)
@@ -225,7 +231,7 @@ struct DesktopRemote: View {
             } label: {
                 Image(systemName: "ellipsis").frame(width: 44, height: 44).foregroundStyle(.secondary)
             }.accessibilityLabel("Manage \(lamp.name)")
-            power(lamp.id, title: lamp.name, lit: lit, size: 44)
+            power(lamp.id, title: lamp.name, lit: lit, color: glow, size: 44)
         }
         .padding(15).background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 23))
         .disabled(busy || reconnecting)
@@ -255,19 +261,35 @@ struct DesktopRemote: View {
         return on ? lamp.level.map { "On · \($0)%" } ?? "On" : "Off"
     }
 
-    // Poll only the desktop snapshot. A lost acknowledgement must never replay a gesture.
+    private func updateScene(_ snapshot: DesktopState, applied: (key: String, name: String)? = nil) {
+        guard !snapshot.lamps.contains(where: { $0.failed || $0.on == nil }) else {
+            activeScene = nil
+            return
+        }
+        let readings = snapshot.lamps.map {
+            SceneMatch.Reading(on: $0.on == true, level: $0.level, tone: $0.tone)
+        }
+        activeScene = SceneMatch.resolve(readings, applied: applied)
+    }
+
+    // Read bulbs on entry and after a disconnect. Normal polls only read the PC cache.
     @MainActor private func checkConnection() async {
         guard !busy, !savedAddress.isEmpty, let key = DesktopClient.savedKey() else { return }
         let started = revision
         if state == nil { reconnecting = true }
         do {
-            let snapshot = try await DesktopClient.send(DesktopRequest(action: "list"), host: savedAddress, key: key)
+            let refresh = needsRefresh || reconnecting
+            let snapshot = try await DesktopClient.send(DesktopRequest(action: refresh ? "refresh" : "list"), host: savedAddress, key: key)
             guard !Task.isCancelled, revision == started else { return }
-            if reconnecting { notice = "" }
+            if refresh {
+                needsRefresh = snapshot.message.contains("busy")
+                notice = snapshot.message == "\(snapshot.lamps.count) of \(snapshot.lamps.count) confirmed" ? "" : snapshot.message
+            }
+            if !needsRefresh { updateScene(snapshot) } else { activeScene = nil }
             state = snapshot
             reconnecting = false
         } catch {
-            if !Task.isCancelled && revision == started { reconnecting = true }
+            if !Task.isCancelled && revision == started { reconnecting = true; activeScene = nil }
         }
     }
 
@@ -282,7 +304,7 @@ struct DesktopRemote: View {
         let host = pairingKey == nil ? savedAddress : address
         busy = true
         if action == "on" || action == "off" { pendingPower = target ?? "all" }
-        let request = DesktopRequest(action: action, target: target,
+        let request = DesktopRequest(action: action == "list" ? "refresh" : action, target: target,
                                      level: level, scene: scene)
         if action == "level" { pendingLevel = request }
         Task { @MainActor in
@@ -296,7 +318,18 @@ struct DesktopRemote: View {
                 state = snapshot
                 let expected = target == nil ? snapshot.lamps.count : 1
                 let confirmed = snapshot.message == "\(expected) of \(expected) confirmed"
-                if action == "refresh" && target == nil && confirmed { uncertain = false }
+                var applied: (key: String, name: String)?
+                if confirmed && target == nil, let scene {
+                    if action == "recipe", let recipe = snapshot.recipes.first(where: { String($0.id) == scene }) {
+                        applied = ("preset-\(scene)", recipe.name)
+                    } else if action == "scene" { applied = ("pc-\(scene)", scene) }
+                }
+                if request.action == "refresh" && target == nil {
+                    needsRefresh = snapshot.message.contains("busy")
+                    if confirmed { uncertain = false }
+                }
+                if confirmed { updateScene(snapshot, applied: applied) }
+                else { activeScene = nil }
                 notice = action == "list" || confirmed ? "" : snapshot.message
                 if confirmed && (action == "scene" || action == "recipe") {
                     notice = snapshot.message
@@ -309,6 +342,7 @@ struct DesktopRemote: View {
             } catch {
                 if pairingKey == nil {
                     reconnecting = true
+                    activeScene = nil
                     if action != "refresh" && action != "list" { uncertain = true }
                 }
                 notice = "No confirmation. Check the PC address, sharing code and local network access. Refresh before repeating a change."

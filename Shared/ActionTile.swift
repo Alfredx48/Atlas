@@ -146,7 +146,7 @@ struct RunTileIntent: AppIntent {
         if let power = choice.power {
             confirmed = await hue.run(power, scope: ids)
         } else if let scene = choice.saved(in: scenes) ?? choice.recipe?.scene(for: bulbs) {
-            confirmed = await hue.run(.on, scene: scene, scope: ids)
+            confirmed = await hue.run(.on, scene: scene, sceneKey: choice.recipe.map { "preset-\($0.id)" }, scope: ids)
         } else if let preset = choice.color {
             let looks = Dictionary(uniqueKeysWithValues: bulbs.map { ($0.id, preset.look) })
             confirmed = await hue.run(.on, looks: looks, scope: ids)
