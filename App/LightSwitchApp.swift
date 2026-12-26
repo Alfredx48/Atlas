@@ -42,7 +42,6 @@ struct Home: View {
     @State private var removing: Bulb?
 
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         NavigationStack {
@@ -227,7 +226,7 @@ struct Home: View {
                 }
                 if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
                 Button { setAll(.toggle) } label: {
-                    powerIcon(lit: lit, color: glow, size: 64, pending: pendingPower != nil)
+                    PowerIcon(lit: lit, color: glow, size: 64, pending: pendingPower != nil)
                 }
                 .buttonStyle(.plain)
                 .contextMenu {
@@ -267,18 +266,7 @@ struct Home: View {
                 }.padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: 44).background(.white.opacity(0.12), in: Capsule())
             }.font(.subheadline.bold()).disabled(hue.busy).opacity(hue.busy ? 0.5 : 1)
         }
-        .padding(22)
-        .background {
-            ZStack {
-                Color(red: 0.105, green: 0.11, blue: 0.145)
-                RadialGradient(colors: [second.opacity(lit ? 0.29 : 0.04), .clear],
-                               center: .bottomLeading, startRadius: 0, endRadius: 245)
-                RadialGradient(colors: [glow.opacity(lit ? 0.52 : 0.08), .clear],
-                               center: .topTrailing, startRadius: 0, endRadius: 295)
-            }.animation(reduceMotion ? nil : .easeOut(duration: 0.35), value: active.map(\.glow))
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 32))
-        .overlay(RoundedRectangle(cornerRadius: 32).stroke(.white.opacity(0.13)).allowsHitTesting(false))
+        .modifier(LightPanelStyle(lit: lit, glow: glow, second: second))
     }
 
     private func setAll(_ action: PowerAction) {
@@ -292,25 +280,9 @@ struct Home: View {
         }
     }
 
-    private func powerIcon(lit: Bool, color: Color, size: CGFloat, pending: Bool = false) -> some View {
-        ZStack {
-            if pending {
-                ProgressView().tint(lit ? Color.black : .white)
-            } else {
-                Image(systemName: "power").font(.system(size: size * 0.42, weight: .semibold))
-                    .foregroundStyle(lit ? Color.black : .white)
-            }
-        }
-        .frame(width: size, height: size)
-        .background(lit ? color.mix(with: .white, by: 0.48) : .white.opacity(0.09), in: Circle())
-        .overlay(Circle().stroke(.white.opacity(0.22)))
-        .shadow(color: lit ? color.opacity(0.32) : .clear, radius: size * 0.22)
-        .contentShape(Circle())
-    }
-
     private func power(_ id: String, title: String, lit: Bool, color: Color, size: CGFloat) -> some View {
         Button { Task { await hue.run(.toggle, id: id) } } label: {
-            powerIcon(lit: lit, color: color, size: size)
+            PowerIcon(lit: lit, color: color, size: size)
         }
         .disabled(hue.busy).opacity(hue.busy ? 0.5 : 1)
         .accessibilityLabel("Toggle \(title)")

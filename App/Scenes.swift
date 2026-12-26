@@ -4,7 +4,6 @@ import AppIntents
 
 struct ScenesSection: View {
     @ObservedObject var hue: HueController
-    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var feedbackID = ""
     @State private var feedback = ""
     @State private var scenes: [LightScene] = []
@@ -110,31 +109,8 @@ struct ScenesSection: View {
         }
     }
 
-    private func card<Artwork: View>(_ name: String, key: String, palette: [Color], @ViewBuilder artwork: () -> Artwork) -> some View {
-        Color.ink.frame(width: typeSize.isAccessibilitySize ? 245 : 152, height: typeSize.isAccessibilitySize ? 270 : 140)
-            .overlay { artwork() }
-            .overlay(LinearGradient(colors: [.clear, .black.opacity(0.08), .black.opacity(0.87)],
-                                    startPoint: .top, endPoint: .bottom))
-            .overlay(alignment: .bottomLeading) {
-                VStack(alignment: .leading, spacing: 7) {
-                    HStack(spacing: -2) {
-                        ForEach(Array(palette.prefix(5).enumerated()), id: \.offset) { _, color in
-                            Circle().fill(color).frame(width: 12, height: 12)
-                                .overlay(Circle().stroke(.white.opacity(0.48), lineWidth: 0.7))
-                        }
-                    }
-                    Text(name).font(.headline).lineLimit(2).minimumScaleFactor(0.8)
-                }.padding(14)
-            }
-            .overlay {
-                if key == feedbackID {
-                    Text(feedback).font(.caption.bold()).padding(8)
-                        .background(.black.opacity(0.8), in: Capsule())
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 22))
-            .overlay(RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(0.14)))
-            .accessibilityElement(children: .ignore).accessibilityLabel(name)
+    private func card<Artwork: View>(_ name: String, key: String, palette: [Color], @ViewBuilder artwork: @escaping () -> Artwork) -> some View {
+        SceneCard(name: name, palette: palette, feedback: key == feedbackID ? feedback : nil, artwork: artwork)
     }
 }
 
