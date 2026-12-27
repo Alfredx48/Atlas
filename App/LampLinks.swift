@@ -41,8 +41,21 @@ enum RouteChoice: String, CaseIterable {
 
     static var saved: Self { load(from: .standard) }
 
+    // Builds 36–38 could persist Phone from the former desktop-mode toggle.
+    // Reset it once for paired installations, before SwiftUI reads @AppStorage.
+    static func migratePairedPhone(in defaults: UserDefaults) {
+        let marker = "didMigratePCPreference"
+        guard !defaults.bool(forKey: marker) else { return }
+        if let host = defaults.string(forKey: "desktopAddress"), !host.isEmpty,
+           defaults.string(forKey: "routeChoice") == phone.rawValue {
+            defaults.set(automatic.rawValue, forKey: "routeChoice")
+        }
+        defaults.set(true, forKey: marker)
+    }
+
     static func load(from defaults: UserDefaults) -> Self {
-        defaults.string(forKey: "routeChoice").flatMap(Self.init(rawValue:)) ?? .automatic
+        migratePairedPhone(in: defaults)
+        return defaults.string(forKey: "routeChoice").flatMap(Self.init(rawValue:)) ?? .automatic
     }
 
     func usesPC(host: String, offline: Bool, linked: Bool) -> Bool {

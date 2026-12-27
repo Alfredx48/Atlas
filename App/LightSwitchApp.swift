@@ -7,6 +7,7 @@ struct LightSwitchApp: App {
     @StateObject private var hue = HueController.shared
     @Environment(\.scenePhase) private var phase
     init() {
+        RouteChoice.migratePairedPhone(in: .standard)
         _ = ProStore.shared
         LightShortcuts.updateAppShortcutParameters()
     }

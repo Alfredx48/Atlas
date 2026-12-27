@@ -50,12 +50,15 @@ struct UnifiedHome: View {
             var first = true
             while !Task.isCancelled {
                 if pc.desktopHost != host { pc.configurePC(host) }
-                if idle {
-                    await pc.pollPC(refresh: first && usingPC)
-                    guard !Task.isCancelled else { return }
-                    first = false
-                    selectRoute(manual: false)
+                guard idle else {
+                    do { try await Task.sleep(for: .milliseconds(500)) }
+                    catch { return }
+                    continue
                 }
+                await pc.pollPC(refresh: first && usingPC)
+                guard !Task.isCancelled else { return }
+                first = false
+                selectRoute(manual: false)
                 do { try await Task.sleep(for: .seconds(pc.offline ? 6 : 15)) }
                 catch { return }
             }
@@ -106,7 +109,7 @@ private struct ConnectionSettings: View {
                         Label(host, systemImage: "desktopcomputer")
                         Button("Check PC connection") { check() }
                         if choice == .phone {
-                            Text("Phone uses nearby lights only. Select PC to test with iPhone Bluetooth off.")
+                            Text("Phone stays on direct control. Choose Automatic to use your PC whenever it’s available.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                     } footer: {

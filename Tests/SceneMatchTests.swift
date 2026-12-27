@@ -34,6 +34,21 @@ func testSceneMatch() {
     let suite = "Glowharp.SceneTests." + UUID().uuidString
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set("pc", forKey: "desktopAddress")
+    defaults.set(RouteChoice.phone.rawValue, forKey: "routeChoice")
+    RouteChoice.migratePairedPhone(in: defaults)
+    let upgraded = RouteChoice.load(from: defaults)
+    precondition(upgraded == .automatic && upgraded.usesPC(host: "pc", offline: false, linked: false))
+    precondition(!upgraded.usesPC(host: "pc", offline: true, linked: true))
+    precondition(upgraded.usesPC(host: "pc", offline: false, linked: true))
+    defaults.set(RouteChoice.phone.rawValue, forKey: "routeChoice")
+    RouteChoice.migratePairedPhone(in: defaults)
+    precondition(RouteChoice.load(from: defaults) == .phone)
+    defaults.removePersistentDomain(forName: suite)
+    defaults.set(RouteChoice.pc.rawValue, forKey: "routeChoice")
+    defaults.set("pc", forKey: "desktopAddress")
+    precondition(RouteChoice.load(from: defaults) == .pc)
+    defaults.removePersistentDomain(forName: suite)
     defaults.set(false, forKey: "desktopMode")
     precondition(RouteChoice.load(from: defaults) == .automatic)
     for choice in RouteChoice.allCases {
