@@ -1,12 +1,8 @@
 import SwiftUI
 
-enum RouteChoice: String, CaseIterable {
-    case automatic = "Automatic", phone = "Phone", pc = "PC"
-}
-
 struct UnifiedHome: View {
     @ObservedObject var phone: HueController
-    @StateObject private var pc = HueController()
+    @StateObject private var pc = HueController.pc
     @Environment(\.scenePhase) private var phase
     @AppStorage("desktopAddress") private var host = ""
     @AppStorage("routeChoice") private var choice = RouteChoice.automatic
@@ -39,9 +35,10 @@ struct UnifiedHome: View {
             if !initialized {
                 if !host.isEmpty, UserDefaults.standard.object(forKey: "routeChoice") == nil,
                    UserDefaults.standard.object(forKey: "desktopMode") as? Bool == false { choice = .phone }
-                if !host.isEmpty { pc.configurePC(host) }
+                if !host.isEmpty && pc.desktopHost != host { pc.configurePC(host) }
                 usingPC = !host.isEmpty && choice != .phone
                 initialized = true
+                pc.publishActions()
             }
             if next != .inactive { phone.setForeground(next == .active && !usingPC) }
         }
@@ -65,8 +62,8 @@ struct UnifiedHome: View {
     private func selectRoute(manual: Bool) {
         guard idle, manual || (dashboardVisible && !settings) else { return }
         let linked = LampLinks.saved.complete(for: phone.bulbs.map(\.id))
-        let next = !host.isEmpty && choice != .phone &&
-            !(choice == .automatic && pc.offline && linked)
+        let next = choice.usesPC(host: host, offline: pc.offline, linked: linked)
+        pc.publishActions()
         guard next != usingPC else { return }
         usingPC = next
         phone.setForeground(phase == .active && !next)
@@ -135,7 +132,7 @@ private struct ConnectionSettings: View {
                                     dismiss()
                                 }
                             }
-                    } footer: { Text("Widgets and Siri still use your phone’s direct connections.") }
+                    } footer: { Text("Widgets and Siri use this connection too. Unlock your iPhone for PC control.") }
                 }
                 if !error.isEmpty { Text(error).foregroundStyle(Color.amber) }
                 if working { ProgressView("Contacting PC…") }

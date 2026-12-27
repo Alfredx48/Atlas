@@ -109,3 +109,33 @@ struct NetworkLight: Codable, Equatable {
             (parts[0] == 172 && (16...31).contains(parts[1]))
     }
 }
+
+// Only the target catalog crosses into the widget. The app owns the connection
+// and authenticates commands. Never replace the phone's Bluetooth pairings.
+struct ActionCatalog: Codable, Equatable {
+    struct Target: Codable, Equatable {
+        let id: UUID
+        let name: String
+        let room: String?
+    }
+    let targets: [Target]
+    let pcScenes: [String]
+
+    private static var file: URL? { Diagnostics.directory?.appendingPathComponent("pc-actions.json") }
+    static var remote: Self? {
+        guard let file, let data = try? Data(contentsOf: file) else { return nil }
+        return try? JSONDecoder().decode(Self.self, from: data)
+    }
+    static var bulbs: [Bulb] {
+        guard let remote else { return Bulb.loadAll() }
+        return remote.targets.map {
+            Bulb(id: $0.id, name: $0.name, isOn: false, confirmed: .distantPast, room: $0.room)
+        }
+    }
+    static func publish(_ value: Self?) throws -> Bool {
+        guard let file, remote != value else { return false }
+        if let value { try JSONEncoder().encode(value).write(to: file, options: .atomic) }
+        else { try FileManager.default.removeItem(at: file) }
+        return true
+    }
+}

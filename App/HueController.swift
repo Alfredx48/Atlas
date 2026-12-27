@@ -1,4 +1,6 @@
 import CoreBluetooth
+import WidgetKit
+import AppIntents
 import Combine
 import UIKit
 import Foundation
@@ -12,7 +14,7 @@ struct Nearby: Identifiable {
 // UI actions, deadlines and CoreBluetooth delegate callbacks all run on the main queue.
 final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     static let shared = HueController()
-    // The dashboard's PC controller is separate from the direct controller used by intents.
+    static let pc = HueController()
     @Published private(set) var desktop: DesktopState?
     @Published private(set) var offline = false
     private(set) var desktopHost: String?
@@ -899,7 +901,7 @@ extension HueController {
         message = ""
     }
 
-    func applySnapshot(_ snapshot: DesktopState) throws {
+    @MainActor func applySnapshot(_ snapshot: DesktopState) throws {
         var mapping = LampLinks.saved
         let local = HueController.shared.bulbs
         var ids: [UUID: String] = [:]
@@ -950,6 +952,11 @@ extension HueController {
     @MainActor private func runDesktop(_ action: PowerAction, selected: [Bulb], plan: [UUID: SceneLamp],
                                        looks: [UUID: LightLook], changes: LookFields,
                                        scene: LightScene?, sceneKey: String?, capture: Bool) async -> Bool {
+        if action == .toggle && selected.contains(where: { unreachable.contains($0.id) }) {
+            message = "Couldn’t confirm power. Refresh or choose On or Off."
+            WidgetStatus.update(failed: true)
+            return false
+        }
         let power = action == .toggle ? !selected.contains(where: \.isOn) : action == .on
         var values: [String: DesktopRequest.Change] = [:]
         for bulb in selected {
@@ -968,10 +975,10 @@ extension HueController {
         return await performPC(request, count: selected.count, applied: applied)
     }
 
-    @MainActor func applySavedPC(_ name: String, to id: UUID? = nil) async {
+    @discardableResult @MainActor func applySavedPC(_ name: String, to id: UUID? = nil) async -> Bool {
         let address = id.flatMap { remoteIDs[$0] }
-        guard id == nil || address != nil else { return }
-        _ = await performPC(DesktopRequest(action: "scene", target: address, scene: name),
+        guard desktop?.scenes.contains(name) == true, id == nil || address != nil else { return false }
+        return await performPC(DesktopRequest(action: "scene", target: address, scene: name),
                             count: id == nil ? bulbs.count : 1, applied: ("pc-" + name, name))
     }
 
@@ -986,12 +993,16 @@ extension HueController {
         do {
             let result = try await DesktopClient.send(request, host: host, key: key)
             try applySnapshot(result)
+            publishActions()
             confirmedCount = Int(result.message.split(separator: " ").first ?? "") ?? 0
-            let ok = result.message == "\(count) of \(count) confirmed"
-            if ok && count == bulbs.count, let applied {
+            // Windows stores the subset selected when a scene was saved.
+            let expected = request.action == "scene" && request.target == nil ? confirmedCount : count
+            let ok = expected > 0 && expected <= count && result.message == "\(expected) of \(expected) confirmed"
+            if ok && expected == bulbs.count, let applied {
                 activeScene = SceneMatch.resolve(SceneMatch.readings(bulbs), applied: applied)
             }
             message = result.message
+            WidgetStatus.update(failed: !ok)
             if !ok { edits = EditQueue() }
             return ok
         } catch {
@@ -999,8 +1010,79 @@ extension HueController {
             activeScene = nil
             edits = EditQueue()
             unreachable = Set(bulbs.map(\.id))
+            WidgetStatus.update(failed: true)
             message = "PC didn’t confirm. Refresh before repeating a change."
             return false
         }
+    }
+}
+
+extension HueController {
+    @MainActor func publishActions() {
+        let host = UserDefaults.standard.string(forKey: "desktopAddress") ?? ""
+        let linked = LampLinks.saved.complete(for: Self.shared.bulbs.map(\.id))
+        let usePC = RouteChoice.saved.usesPC(host: host, offline: offline, linked: linked)
+        if usePC && (desktop == nil || desktopHost != host) { return }
+        let catalog = usePC ? ActionCatalog(targets: bulbs.map {
+            .init(id: $0.id, name: $0.name, room: $0.room)
+        }, pcScenes: desktop?.scenes ?? []) : nil
+        do {
+            if try ActionCatalog.publish(catalog) {
+                WidgetCenter.shared.reloadTimelines(ofKind: "LightSwitch")
+                LightShortcuts.updateAppShortcutParameters()
+            }
+        } catch { Diagnostics.log("Could not update action catalog") }
+    }
+
+    // Decide whether to fall back using a read before the action. Once a write
+    // starts, uncertainty about its reply must never cause a second write.
+    @MainActor static func forAction(refresh: Bool = false) async throws -> HueController {
+        let phone = shared, remote = pc
+        guard !phone.busy, !remote.busy, !phone.draining, !remote.draining else {
+            throw SwitchFailure(errorDescription: "Lights are busy. Try again.")
+        }
+        let host = UserDefaults.standard.string(forKey: "desktopAddress") ?? ""
+        let choice = RouteChoice.saved
+        guard choice.usesPC(host: host, offline: false, linked: false) else {
+            remote.publishActions()
+            return phone
+        }
+        guard let key = DesktopClient.savedKey() else {
+            throw SwitchFailure(errorDescription: "Unlock your iPhone and check the PC connection in Glowharp.")
+        }
+        if remote.desktopHost != host { remote.configurePC(host) }
+        remote.remoteRevision += 1
+        let revision = remote.remoteRevision
+        remote.running = true
+        remote.message = "Checking PC…"
+        defer {
+            remote.running = false
+            remote.message = ""
+        }
+        let snapshot = try? await DesktopClient.send(DesktopRequest(action: refresh ? "refresh" : "list"), host: host, key: key)
+        try Task.checkCancellation()
+        guard revision == remote.remoteRevision, host == UserDefaults.standard.string(forKey: "desktopAddress"),
+              choice == RouteChoice.saved, !phone.busy, !phone.draining else {
+            throw SwitchFailure(errorDescription: "Connection changed. Try again.")
+        }
+        if let snapshot {
+            try remote.applySnapshot(snapshot)
+            remote.publishActions()
+            if refresh && !snapshot.message.hasSuffix(" confirmed") {
+                WidgetStatus.update(failed: true)
+                throw SwitchFailure(errorDescription: "Couldn’t confirm light power. Refresh in Glowharp.")
+            }
+            return remote
+        }
+        remote.offline = true
+        remote.unreachable = Set(remote.bulbs.map(\.id))
+        remote.activeScene = nil
+        remote.publishActions()
+        let linked = LampLinks.saved.complete(for: phone.bulbs.map(\.id))
+        guard !choice.usesPC(host: host, offline: true, linked: linked) else {
+            WidgetStatus.update(failed: true)
+            throw SwitchFailure(errorDescription: "PC unavailable. Check sharing and your connection in Glowharp.")
+        }
+        return phone
     }
 }

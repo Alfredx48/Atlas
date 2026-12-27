@@ -6,8 +6,7 @@ struct ScenesSection: View {
     @ObservedObject var hue: HueController
     @Binding var dashboardVisible: Bool
     private var available: [LightScene] {
-        let ids = Set(hue.bulbs.map(\.id))
-        return scenes.filter { !$0.lamps.isEmpty && $0.lamps.allSatisfy { ids.contains($0.id) } }
+        scenes.filter { $0.available(on: hue.bulbs) }
     }
     @State private var feedbackID = ""
     @State private var feedback = ""

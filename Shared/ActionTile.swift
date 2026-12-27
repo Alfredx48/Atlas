@@ -20,7 +20,7 @@ struct ActionScope: AppEntity {
 }
 
 struct ScopeQuery: EntityStringQuery {
-    func suggestedEntities() async throws -> [ActionScope] { ActionScope.list(Bulb.loadAll()) }
+    func suggestedEntities() async throws -> [ActionScope] { ActionScope.list(ActionCatalog.bulbs) }
     func entities(for identifiers: [String]) async throws -> [ActionScope] {
         let scopes = try await suggestedEntities()
         return identifiers.map { id in scopes.first { $0.id == id } ?? ActionScope(id: id, name: "Unavailable") }
@@ -49,9 +49,14 @@ struct TileChoice: AppEntity {
     static func list(_ bulbs: [Bulb], _ scenes: [LightScene]) -> [Self] {
         // Keep the primary switch and scenes ahead of repeated room and lamp controls.
         var choices = [toggle]
-        choices += scenes.map { scene in
+        choices += scenes.filter { $0.available(on: bulbs) }.map { scene in
             Self(id: "scene:" + scene.id.uuidString, name: scene.name, detail: "Saved scene", symbol: "sparkles",
                  swatches: scene.lamps.prefix(8).map { $0.on ? ($0.tone?.swatchRGB ?? 0xffc264) : 0x494953 })
+        }
+        if !bulbs.isEmpty {
+            choices += (ActionCatalog.remote?.pcScenes ?? []).map {
+                Self(id: "pc:" + $0, name: $0, detail: "Windows scene", symbol: "desktopcomputer")
+            }
         }
         choices += recipes.map { Self(id: "recipe:\($0.id)", name: $0.name, detail: "Preset", symbol: "photo") }
         choices += ColorPreset.choices.map { Self(id: "color:" + $0.id, name: $0.id, detail: "Color", symbol: "paintpalette") }
@@ -79,7 +84,7 @@ struct TileChoice: AppEntity {
 struct TileQuery: EntityStringQuery {
     private func load() -> [TileChoice] {
         let scenes = (try? LightScene.read()) ?? []
-        return TileChoice.list(Bulb.loadAll(), scenes)
+        return TileChoice.list(ActionCatalog.bulbs, scenes)
     }
 
     func suggestedEntities() async throws -> [TileChoice] {
@@ -132,7 +137,7 @@ struct RunTileIntent: AppIntent {
                 throw SwitchFailure(errorDescription: "This custom layout requires Pro. Use the free On and Off buttons instead.")
             }
         }
-        let hue = HueController.shared
+        let hue = try await HueController.forAction(refresh: actionID == "toggle" || actionID.hasPrefix("toggle|"))
         guard !hue.busy else { throw SwitchFailure(errorDescription: "Lights are busy. Try again.") }
         let scenes = (try? LightScene.read()) ?? []
         guard let choice = TileChoice.list(hue.bulbs, scenes).first(where: { $0.id == actionID }) else {
@@ -143,7 +148,13 @@ struct RunTileIntent: AppIntent {
         let ids = Set(bulbs.map(\.id))
         Diagnostics.log("Actions widget intent for \(ids.count) lamp(s)")
         let confirmed: Bool
-        if let power = choice.power {
+        guard !ids.isEmpty else { throw SwitchFailure(errorDescription: "No matching lights. Check the widget location.") }
+        if choice.id.hasPrefix("pc:") {
+            guard hue.throughPC, scopeID == "all" || ids.count == 1 else {
+                throw SwitchFailure(errorDescription: "Windows scenes support all lights or one lamp. Choose another location.")
+            }
+            confirmed = await hue.applySavedPC(String(choice.id.dropFirst(3)), to: scopeID == "all" ? nil : ids.first)
+        } else if let power = choice.power {
             confirmed = await hue.run(power, scope: ids)
         } else if let scene = choice.saved(in: scenes) ?? choice.recipe?.scene(for: bulbs) {
             confirmed = await hue.run(.on, scene: scene, sceneKey: choice.recipe.map { "preset-\($0.id)" }, scope: ids)

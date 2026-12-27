@@ -18,7 +18,7 @@ struct LightTarget: AppEntity {
 
 struct LightQuery: EntityQuery {
     func suggestedEntities() async throws -> [LightTarget] {
-        [.all] + Bulb.loadAll().map(LightTarget.init)
+        [.all] + ActionCatalog.bulbs.map(LightTarget.init)
     }
     func entities(for identifiers: [String]) async throws -> [LightTarget] {
         let choices = try await suggestedEntities()
@@ -44,7 +44,7 @@ private func applyPower(_ action: PowerAction, target: LightTarget?) async throw
     let state = UIApplication.shared.applicationState
     let mode = state == .background ? "background" : (state == .active ? "active" : "inactive")
     Diagnostics.log("Intent started in app, \(mode), \(action.rawValue) \(id.suffix(4))")
-    let hue = HueController.shared
+    let hue = try await HueController.forAction(refresh: action == .toggle)
     guard !hue.busy else { throw SwitchFailure(errorDescription: "Another light operation is in progress.") }
     let confirmed = await hue.run(action, id: id)
     Diagnostics.log("Intent finished, confirmed=\(confirmed)")
@@ -143,7 +143,7 @@ struct ApplyPresetIntent: AppIntent {
         WidgetStatus.update(failed: true)
         return .result()
         #else
-        let hue = HueController.shared
+        let hue = try await HueController.forAction()
         guard let choice = ColorPreset.choices.first(where: { $0.id == preset }), !hue.busy else {
             throw SwitchFailure(errorDescription: "Preset unavailable or lights busy.")
         }
@@ -166,12 +166,15 @@ struct SceneChoice: AppEntity {
     let id: String
     let name: String
     var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
+    init(pc name: String) { id = "pc:" + name; self.name = name + " (PC)" }
     init(_ scene: LightScene) { id = scene.id.uuidString; name = scene.name }
 }
 
 struct SceneQuery: EntityQuery {
     func suggestedEntities() async throws -> [SceneChoice] {
-        try LightScene.read().map(SceneChoice.init)
+        let bulbs = ActionCatalog.bulbs
+        let saved = try LightScene.read().filter { $0.available(on: bulbs) }.map { SceneChoice($0) }
+        return saved + (ActionCatalog.remote?.pcScenes ?? []).map { SceneChoice(pc: $0) }
     }
     func entities(for identifiers: [String]) async throws -> [SceneChoice] {
         try await suggestedEntities().filter { identifiers.contains($0.id) }
@@ -193,8 +196,15 @@ struct RecallSceneIntent: AppIntent {
         WidgetStatus.update(failed: true)
         return .result()
         #else
-        let hue = HueController.shared
-        guard !hue.busy, let saved = try LightScene.read().first(where: { $0.id.uuidString == scene.id }) else {
+        let hue = try await HueController.forAction()
+        if scene.id.hasPrefix("pc:") {
+            guard hue.throughPC, await hue.applySavedPC(String(scene.id.dropFirst(3))) else {
+                throw SwitchFailure(errorDescription: "Windows could not confirm this scene.")
+            }
+            return .result()
+        }
+        guard !hue.busy, let saved = try LightScene.read().first(where: { $0.id.uuidString == scene.id }),
+              saved.available(on: hue.bulbs) else {
             throw SwitchFailure(errorDescription: "Lights busy or scene unavailable.")
         }
         Diagnostics.log("Intent recalling scene \(saved.id.uuidString.suffix(4))")

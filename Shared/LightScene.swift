@@ -50,3 +50,10 @@ struct LightScene: Identifiable, Codable {
         try JSONEncoder().encode(scenes).write(to: url, options: .atomic)
     }
 }
+
+extension LightScene {
+    func available(on bulbs: [Bulb]) -> Bool {
+        let ids = Set(bulbs.map(\.id))
+        return !lamps.isEmpty && lamps.allSatisfy { ids.contains($0.id) }
+    }
+}

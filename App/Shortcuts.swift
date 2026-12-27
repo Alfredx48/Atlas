@@ -29,6 +29,9 @@ struct LightShortcuts: AppShortcutsProvider {
 struct SiriGuide: View {
     var body: some View {
         List {
+            Section("Connection") {
+                Text("Siri and widgets follow your Glowharp connection. For PC control, unlock your iPhone and keep Glowharp running on Windows. Windows scenes require the PC.")
+            }
             Section("Say one of these to Siri") {
                 command("Glowharp glow", "Turn all bulbs on")
                 command("Glowharp blackout", "Turn all bulbs off")

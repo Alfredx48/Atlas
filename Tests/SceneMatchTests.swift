@@ -14,6 +14,23 @@ func testSceneMatch() {
     precondition(links.complete(for: [a, b]) && !links.complete(for: [a]))
     links.link(second, to: nil)
     precondition(!links.complete(for: [a, b]))
+    for route in RouteChoice.allCases {
+        for host in ["", "pc"] {
+            for offline in [true, false] {
+                for linked in [true, false] {
+                    let expected = !host.isEmpty && (route == .pc || (route == .automatic && (!offline || !linked)))
+                    precondition(route.usesPC(host: host, offline: offline, linked: linked) == expected)
+                }
+            }
+        }
+    }
+    let bulb = Bulb(id: a, name: "A", isOn: true, confirmed: Date())
+    let other = Bulb(id: b, name: "B", isOn: true, confirmed: Date())
+    let group = LightScene(lamps: [SceneLamp(bulb), SceneLamp(other)])
+    precondition(group.available(on: [other, bulb]) && !group.available(on: [bulb]))
+    let catalog = ActionCatalog(targets: [.init(id: a, name: "Lamp", room: "Office")], pcScenes: ["Sunset"])
+    let encoded = try! JSONEncoder().encode(catalog)
+    precondition((try? JSONDecoder().decode(ActionCatalog.self, from: encoded)) == catalog)
     let suite = "Glowharp.SceneTests." + UUID().uuidString
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }

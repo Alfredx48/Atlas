@@ -70,6 +70,8 @@ extension ActionsEntry {
         let options = TileChoice.list(bulbs, scenes)
         let tiles = chosen.map { choice -> TileChoice in
             guard let tile = options.first(where: { $0.id == choice.id }),
+                  !(tile.id.hasPrefix("pc:") && scopeID.hasPrefix("room:") &&
+                    bulbs.filter { $0.belongs(to: scopeID) }.count != 1),
                   bulbs.contains(where: { bulb in
                       bulb.belongs(to: scopeID) && bulb.belongs(to: tile.target)
                           && (tile.saved(in: scenes)?.lamps.contains { $0.id == bulb.id } ?? true)
@@ -98,6 +100,7 @@ private struct ActionsProvider: AppIntentTimelineProvider {
     func snapshot(for configuration: ChooseLight, in context: Context) async -> ActionsEntry {
         let size = context.family.layoutSize
         let isPro = ProAccess.isPro
+        let bulbs = ActionCatalog.bulbs
         var scope = configuration.location?.id ?? "all"
         if size == .small, configuration.location == nil, let old = configuration.light, old.id != "all" {
             scope = "lamp:" + old.id
@@ -108,19 +111,19 @@ private struct ActionsProvider: AppIntentTimelineProvider {
                 return ActionsEntry(location: .all, choices: power, scenes: [], failed: false,
                                     isPro: false, isPreview: true)
             }
-            return ActionsEntry.resolve(power, scopeID: scope, bulbs: Bulb.loadAll(),
+            return ActionsEntry.resolve(power, scopeID: scope, bulbs: bulbs,
                                         isPro: false, isPreview: false)
         }
         var chosen = Array((configuration.actions ?? []).prefix(size.rawValue))
         let presetIDs = configuration.preset?.actions(capacity: size.rawValue)
         if presetIDs != nil || chosen.isEmpty {
             if presetIDs == nil && context.isPreview { return placeholder(in: context) }
-            let options = TileChoice.list(Bulb.loadAll(), (try? LightScene.read()) ?? [])
+            let options = TileChoice.list(bulbs, (try? LightScene.read()) ?? [])
             chosen = (presetIDs ?? size.read()).map { id in
                 options.first { $0.id == id } ?? TileChoice(id: id, name: "Unavailable", detail: "Edit layout", symbol: "questionmark")
             }
         }
-        return ActionsEntry.resolve(chosen, scopeID: scope, bulbs: Bulb.loadAll(),
+        return ActionsEntry.resolve(chosen, scopeID: scope, bulbs: bulbs,
                                     isPro: isPro, isPreview: context.isPreview)
     }
 

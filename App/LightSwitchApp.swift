@@ -199,7 +199,7 @@ struct Home: View {
                 Text("Glowharp is an independent app for compatible Philips Hue Bluetooth lights. It is not affiliated with Signify.")
             }
             Section("Personalize") {
-                NavigationLink { LayoutEditor(bulbs: HueController.shared.bulbs) } label: {
+                NavigationLink { LayoutEditor(bulbs: hue.bulbs) } label: {
                     Label("Widget layout", systemImage: "square.grid.2x2")
                 }
                 NavigationLink { SiriGuide() } label: {

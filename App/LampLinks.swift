@@ -35,3 +35,17 @@ struct LampLinks: Codable {
         }
     }
 }
+
+enum RouteChoice: String, CaseIterable {
+    case automatic = "Automatic", phone = "Phone", pc = "PC"
+
+    static var saved: Self {
+        let defaults = UserDefaults.standard
+        if let raw = defaults.string(forKey: "routeChoice"), let value = Self(rawValue: raw) { return value }
+        return defaults.object(forKey: "desktopMode") as? Bool == false ? .phone : .automatic
+    }
+
+    func usesPC(host: String, offline: Bool, linked: Bool) -> Bool {
+        !host.isEmpty && self != .phone && !(self == .automatic && offline && linked)
+    }
+}
