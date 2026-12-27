@@ -34,6 +34,12 @@ func testSceneMatch() {
     let suite = "Glowharp.SceneTests." + UUID().uuidString
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(false, forKey: "desktopMode")
+    precondition(RouteChoice.load(from: defaults) == .automatic)
+    for choice in RouteChoice.allCases {
+        defaults.set(choice.rawValue, forKey: "routeChoice")
+        precondition(RouteChoice.load(from: defaults) == choice)
+    }
     typealias Reading = SceneMatch.Reading
     func lights(_ id: Int) -> [Reading] {
         let recipe = GalleryRecipe.all.first { $0.id == id }!

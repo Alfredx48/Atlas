@@ -23,6 +23,7 @@ struct Home: View {
     @ObservedObject var hue: HueController
     let connection: String
     @Binding var dashboardVisible: Bool
+    let usePC: (() -> Void)?
     let configure: () -> Void
     private struct EditorTarget: Identifiable {
         let id: String
@@ -146,7 +147,13 @@ struct Home: View {
         if hue.busy || (!hue.message.isEmpty && !hue.message.hasSuffix(" confirmed")) {
             HStack {
                 if hue.busy { ProgressView() }
-                Text(hue.message).font(.footnote).lineLimit(4)
+                if hue.needsBluetooth, let usePC, !hue.busy {
+                    Text("iPhone Bluetooth is off.").font(.footnote)
+                    Button("Use PC", action: usePC)
+                        .buttonStyle(.borderedProminent).fixedSize().disabled(hue.draining)
+                } else {
+                    Text(hue.message).font(.footnote).lineLimit(4)
+                }
                 Spacer()
                 if hue.busy && !hue.throughPC { Button("Stop") { hue.cancel() }.disabled(hue.stopping) }
                 if !hue.busy {

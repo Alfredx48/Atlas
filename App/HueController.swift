@@ -15,6 +15,8 @@ struct Nearby: Identifiable {
 final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     static let shared = HueController()
     static let pc = HueController()
+    private static let bluetoothOff = "Bluetooth is off. Turn it on in Settings → Bluetooth."
+    var needsBluetooth: Bool { !throughPC && message == Self.bluetoothOff }
     @Published private(set) var desktop: DesktopState?
     @Published private(set) var offline = false
     private(set) var desktopHost: String?
@@ -149,7 +151,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
             }
             var errors: [String] = []
             for await error in group {
-                if let error { errors.append(error) }
+                if let error, error != Self.bluetoothOff || !errors.contains(error) { errors.append(error) }
                 bulbs = Bulb.loadAll()
             }
             return errors
@@ -196,6 +198,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
                 control(bulb, power)
             }
         }
+        if !ok && needsBluetooth { return Self.bluetoothOff }
         return ok ? nil : "\(label): \(message)"
     }
 
@@ -464,7 +467,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         Diagnostics.log("BLE manager state \(manager.state.rawValue)")
         switch manager.state {
         case .poweredOn: if stage == .starting { startOperation() }
-        case .poweredOff: finish("Bluetooth is off. Turn it on in Settings → Bluetooth.")
+        case .poweredOff: finish(Self.bluetoothOff)
         case .unauthorized: finish(denied)
         case .unsupported: finish("Bluetooth Low Energy isn’t supported on this device.")
         case .resetting: fail("Bluetooth is restarting.")

@@ -14,16 +14,21 @@ struct UnifiedHome: View {
     private var selected: HueController { usingPC ? pc : phone }
     private var idle: Bool { !phone.busy && !pc.busy && !phone.draining && !pc.draining }
     private var connection: String {
-        if !usingPC { return phone.bulbs.contains { $0.network != nil } ? "Phone" : "Bluetooth" }
+        if !usingPC {
+            if choice == .automatic && !host.isEmpty && pc.offline { return "Automatic · PC offline · Phone" }
+            return phone.bulbs.contains { $0.network != nil } ? "Phone" : "Phone · Bluetooth"
+        }
         if pc.offline { return "PC offline" }
         if pc.desktop == nil { return "Connecting to PC…" }
-        return NetworkLight.tailscaleAddress(host) ? "PC · Tailscale" : "PC · Home network"
+        let network = NetworkLight.tailscaleAddress(host) ? "Tailscale" : "Home network"
+        return choice == .automatic ? "Automatic · PC · " + network : "PC · " + network
     }
 
     var body: some View {
         Group {
             if initialized {
-                Home(hue: selected, connection: connection, dashboardVisible: $dashboardVisible) {
+                Home(hue: selected, connection: connection, dashboardVisible: $dashboardVisible,
+                     usePC: !usingPC && !host.isEmpty ? switchToPC : nil) {
                     settings = true
                 }.id(usingPC)
             } else { ProgressView() }
@@ -33,8 +38,6 @@ struct UnifiedHome: View {
         }
         .onChange(of: phase, initial: true) { _, next in
             if !initialized {
-                if !host.isEmpty, UserDefaults.standard.object(forKey: "routeChoice") == nil,
-                   UserDefaults.standard.object(forKey: "desktopMode") as? Bool == false { choice = .phone }
                 if !host.isEmpty && pc.desktopHost != host { pc.configurePC(host) }
                 usingPC = !host.isEmpty && choice != .phone
                 initialized = true
@@ -57,6 +60,13 @@ struct UnifiedHome: View {
                 catch { return }
             }
         }
+    }
+
+    private func switchToPC() {
+        guard idle, !host.isEmpty else { return }
+        phone.dismissMessage()
+        choice = .pc
+        selectRoute(manual: true)
     }
 
     private func selectRoute(manual: Bool) {
@@ -95,6 +105,10 @@ private struct ConnectionSettings: View {
                         }.pickerStyle(.segmented)
                         Label(host, systemImage: "desktopcomputer")
                         Button("Check PC connection") { check() }
+                        if choice == .phone {
+                            Text("Phone uses nearby lights only. Select PC to test with iPhone Bluetooth off.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
                     } footer: {
                         Text("Automatic uses the PC when available. Match every light below to allow direct phone control if the PC goes offline. Phone uses your local bulbs and network lights.")
                     }
@@ -180,7 +194,7 @@ private struct ConnectionSettings: View {
                 }
                 try pc.applySnapshot(state)
                 links = LampLinks.saved
-                error = "PC connected"
+                error = choice == .phone ? "PC reachable. Select PC to use it." : "PC connected"
             } catch { self.error = "Check the PC address, code and network connection." }
         }
     }
