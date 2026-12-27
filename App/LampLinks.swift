@@ -41,6 +41,13 @@ enum RouteChoice: String, CaseIterable {
         !targets.isEmpty && targets.allSatisfy(connected)
     }
 
+    enum ProbeResult { case direct, computer, stop }
+
+    static func afterProbe(readable: Bool, stillConnected: Bool, cancelled: Bool) -> ProbeResult {
+        if cancelled { return .stop }
+        return readable && stillConnected ? .direct : .computer
+    }
+
     case automatic = "Automatic", phone = "Phone", pc = "PC"
 
     static var saved: Self { load(from: .standard) }

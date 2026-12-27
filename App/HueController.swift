@@ -105,12 +105,35 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         if !capture, RouteChoice.saved == .automatic, phone.matched,
            let host = remote.desktopHost, !host.isEmpty,
            host == UserDefaults.standard.string(forKey: "desktopAddress") {
-            if self === remote && phone.bluetoothReady(for: targetIDs) {
-                guard !phone.busy, !phone.draining else { return false }
+            let connected = phone.bluetoothReady(for: targetIDs)
+            var verified = false
+            if connected {
+                guard self === phone || (!phone.busy && !phone.draining),
+                      self === remote || (!remote.busy && !remote.draining) else { return false }
+                if self === remote { running = true }
+                phone.running = true
+                message = "Checking Bluetooth…"
+                let readable = await phone.checkLinks(targetIDs)
+                phone.running = false
+                if self === remote { running = false }
+                let result = RouteChoice.afterProbe(readable: readable, stillConnected: phone.bluetoothReady(for: targetIDs),
+                                                    cancelled: stopping || phone.stopping || Task.isCancelled)
+                guard result != .stop, phone.matched,
+                      RouteChoice.saved == .automatic, remote.desktopHost == host,
+                      host == UserDefaults.standard.string(forKey: "desktopAddress") else {
+                    stopping = false
+                    phone.stopping = false
+                    report("Stopped before sending a command.")
+                    return false
+                }
+                verified = result == .direct
+                Diagnostics.log(verified ? "Automatic: Bluetooth verified" : "Automatic: Bluetooth check failed, trying computer")
+            }
+            if self === remote && verified {
                 running = true
                 defer { running = false }
-                let ok = await phone.run(action, id: id, looks: looks, changes: changes,
-                                         scene: scene, sceneKey: sceneKey, scope: targetIDs)
+                let ok = await phone.runDirect(action, selected: phone.bulbs.filter { targetIDs.contains($0.id) },
+                    plan: plan, looks: looks, changes: changes, scene: scene, sceneKey: sceneKey, capture: false)
                 message = phone.message
                 confirmedCount = phone.confirmedCount
                 activeScene = phone.activeScene
@@ -122,20 +145,27 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
                 }
                 return ok
             }
-            if self === phone && !remote.offline && !phone.bluetoothReady(for: targetIDs) {
-                guard !remote.busy, !remote.draining else { return false }
-                running = true
-                defer { running = false }
-                if action == .toggle || remote.desktop == nil { await remote.pollPC(refresh: true) }
-                guard !stopping, !Task.isCancelled, phone.matched, remote.desktopHost == host,
+            if !verified && (connected || (self === phone && !remote.offline)) {
+                guard !remote.busy, self === remote || !remote.draining else { return false }
+                // Keep the phone reserved during the read. A stale desktop toggle
+                // must use fresh power values, including after a failed probe.
+                phone.running = true
+                defer { phone.running = false; phone.stopping = false }
+                if action == .toggle || remote.desktop == nil || remote.offline {
+                    guard await remote.pollPC(refresh: true, forCommand: true) else {
+                        report("Couldn’t confirm computer readings. Refresh and try again.")
+                        return false
+                    }
+                }
+                guard !phone.stopping, !Task.isCancelled, phone.matched, remote.desktopHost == host,
+                      RouteChoice.saved == .automatic, host == UserDefaults.standard.string(forKey: "desktopAddress"),
                       targetIDs.isSubset(of: Set(remote.bulbs.map(\.id))), !remote.offline else {
-                    stopping = false
-                    report("Couldn’t confirm the computer connection. Refresh and try again.")
+                    report("Couldn’t reach the computer. Close Hue and try again.")
                     return false
                 }
                 let ok = await remote.runDesktop(action, selected: remote.bulbs.filter { targetIDs.contains($0.id) },
                     plan: plan, looks: looks, changes: changes, scene: scene, sceneKey: sceneKey, capture: false)
-                stopping = false
+                if self === remote { return ok }
                 message = remote.message
                 confirmedCount = remote.confirmedCount
                 activeScene = remote.activeScene
@@ -148,6 +178,14 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
             return await runDesktop(action, selected: selected, plan: plan, looks: looks,
                                     changes: changes, scene: scene, sceneKey: sceneKey, capture: capture)
         }
+        return await runDirect(action, selected: selected, plan: plan, looks: looks,
+                               changes: changes, scene: scene, sceneKey: sceneKey, capture: capture)
+    }
+
+    @MainActor private func runDirect(_ action: PowerAction, selected: [Bulb], plan: [UUID: SceneLamp],
+                                      looks: [UUID: LightLook], changes: LookFields,
+                                      scene: LightScene?, sceneKey: String?, capture: Bool) async -> Bool {
+        activeScene = nil
         confirmedCount = 0
         stopping = false
         running = true
@@ -262,7 +300,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     private let pairingHint = "Pairing was declined or unavailable. Stay close, try again and tap Pair if asked."
     private let denied = "Bluetooth access denied. Allow Glowharp in Settings → Privacy & Security → Bluetooth."
 
-    enum Stage { case idle, starting, scanning, connecting, services, characteristic, reading, waiting, writing, verifying, settingWrite, settingRead, snapshot, retry }
+    enum Stage { case idle, probing, starting, scanning, connecting, services, characteristic, reading, waiting, writing, verifying, settingWrite, settingRead, snapshot, retry }
     @Published private(set) var stage: Stage = .idle
     @Published private(set) var activeScene: SceneMatch?
     @Published private(set) var bulbs = Bulb.loadAll()
@@ -286,6 +324,29 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     func bluetoothReady(for ids: Set<UUID>? = nil) -> Bool {
         let targets = ids ?? Set(bulbs.map(\.id))
         return RouteChoice.ready(targets) { workers[$0]?.reusable($0) == true }
+    }
+
+    // A connected peripheral can still be unresponsive. Check every lamp in
+    // parallel before creating any write batches. Never fail over after dispatch.
+    @MainActor private func checkLinks(_ ids: Set<UUID>) async -> Bool {
+        await withTaskGroup(of: Bool.self) { group in
+            for id in ids {
+                group.addTask { @MainActor in
+                    guard !self.stopping, !Task.isCancelled, let worker = self.workers[id],
+                          !worker.busy, worker.reusable(id), let device = worker.device,
+                          let power = worker.cachedPower else { return false }
+                    return await withCheckedContinuation { result in
+                        worker.pendingResult = result
+                        worker.idleTimer?.cancel()
+                        worker.enter(.probing, "Checking Bluetooth power…", seconds: 1.5)
+                        device.readValue(for: power)
+                    }
+                }
+            }
+            var passed = true
+            for await ok in group { if !ok { passed = false } }
+            return passed
+        }
     }
 
     var matched: Bool { LampLinks.saved.complete(for: bulbs.map(\.id)) }
@@ -466,6 +527,15 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     }
 
     private func finish(_ text: String, confirmed: Bool = false, superseded: Bool = false) {
+        if stage == .probing {
+            let result = pendingResult
+            pendingResult = nil
+            if confirmed { retainConnection() } else { releaseConnection() }
+            stage = .idle
+            Diagnostics.log("BLE probe: " + text)
+            result?.resume(returning: confirmed)
+            return
+        }
         if preparing {
             preparing = false
             releaseConnection()
@@ -515,7 +585,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     }
 
     private func fail(_ text: String) {
-        if preparing { finish(text); return }
+        if preparing || stage == .probing { finish(text); return }
         guard !retried else { finish(text); return }
         if let target {
             batch?.reconnecting(target.id)
@@ -649,6 +719,11 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     }
 
     func peripheral(_ p: CBPeripheral, didUpdateValueFor power: CBCharacteristic, error: Error?) {
+        if p === device, stage == .probing, power === cachedPower {
+            let ok = error == nil && HueStatus.power(power.value, combined: false) != nil
+            finish(ok ? "Power readable" : "Power unavailable", confirmed: ok)
+            return
+        }
         if p === device, stage == .settingRead, power === setting {
             verifySetting(p, power, error)
             return
@@ -1000,21 +1075,25 @@ extension HueController {
         activeScene = missing.isEmpty ? SceneMatch.resolve(SceneMatch.readings(bulbs)) : nil
     }
 
-    @MainActor func pollPC(refresh: Bool) async {
-        guard let host = desktopHost, !busy, !draining else { return }
-        guard let key = DesktopClient.savedKey() else { offline = true; return }
+    @discardableResult @MainActor func pollPC(refresh: Bool, forCommand: Bool = false) async -> Bool {
+        guard let host = desktopHost, !busy, !draining || forCommand else { return false }
+        guard let key = DesktopClient.savedKey() else { offline = true; return false }
+        if forCommand { running = true }
+        defer { if forCommand { running = false } }
         remoteRevision += 1
         let started = remoteRevision
         do {
             let read = refresh || offline || desktop == nil
             let state = try await DesktopClient.send(DesktopRequest(action: read ? "refresh" : "list"), host: host, key: key)
-            guard !Task.isCancelled, started == remoteRevision else { return }
+            guard !Task.isCancelled, started == remoteRevision else { return false }
             try applySnapshot(state)
+            return !read || state.message.hasSuffix(" confirmed")
         } catch {
-            guard !Task.isCancelled, started == remoteRevision else { return }
+            guard !Task.isCancelled, started == remoteRevision else { return false }
             offline = true
             activeScene = nil
             unreachable = Set(bulbs.map(\.id))
+            return false
         }
     }
 

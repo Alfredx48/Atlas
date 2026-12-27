@@ -19,6 +19,13 @@ func testSceneMatch() {
     precondition(RouteChoice.ready([1], connected: connected.contains))
     precondition(RouteChoice.ready([1, 2], connected: connected.contains))
     precondition(!RouteChoice.ready([1, 2, 3], connected: connected.contains))
+    for readable in [false, true] {
+        for live in [false, true] {
+            let outcome = RouteChoice.afterProbe(readable: readable, stillConnected: live, cancelled: false)
+            precondition(outcome == (readable && live ? .direct : .computer))
+            precondition(RouteChoice.afterProbe(readable: readable, stillConnected: live, cancelled: true) == .stop)
+        }
+    }
     for route in RouteChoice.allCases {
         for host in ["", "pc"] {
             for offline in [true, false] {
