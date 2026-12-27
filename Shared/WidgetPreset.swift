@@ -1,3 +1,5 @@
+import Foundation
+
 /// Stable recipe IDs, ordered so the smaller grids keep the signature looks.
 enum WidgetPreset: String, CaseIterable {
     case custom = "Custom"
@@ -32,5 +34,15 @@ enum WidgetPreset: String, CaseIterable {
     func actions(capacity: Int) -> [String]? {
         guard self != .custom, capacity > 0 else { return nil }
         return ["toggle"] + recipes.prefix(capacity - 1).map { "recipe:\($0)" }
+    }
+}
+
+enum BrightnessAction {
+    static func settings(_ id: String, scope: String, bulbs: [Bulb]) -> [UUID: LightLook] {
+        guard id.hasPrefix("level:"), let level = Int(id.dropFirst(6)), (1...100).contains(level) else { return [:] }
+        let look = LightLook(brightness: Double(level))
+        return bulbs.reduce(into: [:]) { settings, bulb in
+            if bulb.belongs(to: scope) { settings[bulb.id] = look }
+        }
     }
 }

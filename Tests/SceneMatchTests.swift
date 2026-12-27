@@ -26,6 +26,17 @@ func testSceneMatch() {
     }
     let bulb = Bulb(id: a, name: "A", isOn: true, confirmed: Date())
     let other = Bulb(id: b, name: "B", isOn: true, confirmed: Date())
+    var bedroom = bulb
+    bedroom.room = "Bedroom"
+    let lamps = [bedroom, other]
+    let dim = BrightnessAction.settings("level:1", scope: "room:Bedroom", bulbs: lamps)
+    precondition(dim.count == 1 && dim[a]?.brightness == 1)
+    precondition(BrightnessAction.settings("level:100", scope: "all", bulbs: lamps).count == 2)
+    precondition(BrightnessAction.settings("level:50", scope: "lamp:" + b.uuidString, bulbs: lamps)[b]?.brightness == 50)
+    precondition(BrightnessAction.settings("level:50", scope: "room:Missing", bulbs: lamps).isEmpty)
+    for invalid in ["level:0", "level:101", "level:", "level:NaN", "other:25"] {
+        precondition(BrightnessAction.settings(invalid, scope: "all", bulbs: lamps).isEmpty)
+    }
     let group = LightScene(lamps: [SceneLamp(bulb), SceneLamp(other)])
     precondition(group.available(on: [other, bulb]) && !group.available(on: [bulb]))
     let catalog = ActionCatalog(targets: [.init(id: a, name: "Lamp", room: "Office")], pcScenes: ["Sunset"])

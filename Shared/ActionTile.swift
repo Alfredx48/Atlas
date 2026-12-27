@@ -113,6 +113,11 @@ struct RunTileIntent: AppIntent {
     @Parameter(title: "Location") var scopeID: String
     @Parameter(title: "Size") var size: Int?
     init() {}
+    init(brightness: Int, location: ActionScope) {
+        actionID = "level:" + String(brightness)
+        scopeID = location.id
+        size = nil
+    }
     init(_ action: TileChoice, _ location: ActionScope, size: LayoutSize? = nil) {
         actionID = action.id
         scopeID = location.id
@@ -139,6 +144,16 @@ struct RunTileIntent: AppIntent {
         }
         let hue = try await HueController.forAction(refresh: actionID == "toggle" || actionID.hasPrefix("toggle|"))
         guard !hue.busy else { throw SwitchFailure(errorDescription: "Lights are busy. Try again.") }
+        if actionID.hasPrefix("level:") {
+            let settings = BrightnessAction.settings(actionID, scope: scopeID, bulbs: hue.bulbs)
+            guard !settings.isEmpty else {
+                throw SwitchFailure(errorDescription: "Check the brightness and location in Control Center.")
+            }
+            guard await hue.run(.on, looks: settings, changes: .level, scope: Set(settings.keys)) else {
+                throw SwitchFailure(errorDescription: hue.message)
+            }
+            return .result()
+        }
         let scenes = (try? LightScene.read()) ?? []
         guard let choice = TileChoice.list(hue.bulbs, scenes).first(where: { $0.id == actionID }) else {
             WidgetStatus.update(failed: true)
