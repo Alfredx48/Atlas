@@ -26,6 +26,8 @@ struct DesktopState: Decodable {
     let scenes: [String]
     let recipes: [Recipe]
     let proposal: AssistantProposal?
+    let homeAddress: String?
+    var usedHomeWiFi: Bool?
 }
 
 struct DesktopRequest: Encodable {
@@ -77,25 +79,51 @@ enum DesktopClient {
         return value as? Data
     }
 
+    static func homeCandidate(host: String, paired: String?, address: String?) -> String? {
+        guard host == paired, NetworkLight.tailscaleAddress(host),
+              let address, NetworkLight.privateAddress(address) else { return nil }
+        return address
+    }
+
     static func send(_ request: DesktopRequest, host: String, key: Data) async throws -> DesktopState {
         guard NetworkLight.privateAddress(host) || NetworkLight.tailscaleAddress(host), key.count == 16 else { throw LinkError.address }
-        let prefersAlternate = UserDefaults.standard.bool(forKey: "desktopAlternatePort")
+        let defaults = UserDefaults.standard
+        // An unfamiliar Wi-Fi network may reuse the PC's IP. Authenticate a read
+        // before sending anything else. Never retry a write after transmission.
+        if let local = homeCandidate(host: host, paired: defaults.string(forKey: "desktopAddress"),
+                                     address: defaults.string(forKey: "desktopHomeAddress")),
+           let snapshot = try? await exchange(DesktopRequest(action: "list"), host: local, key: key,
+                                              alternate: true, home: true), snapshot.homeAddress == local {
+            try Task.checkCancellation()
+            if request.action == "list" { return snapshot }
+            do { return try await exchange(request, host: local, key: key, alternate: true, home: true) }
+            catch ConnectionError.noChallenge { /* Still safe to try the VPN. */ }
+        }
+        try Task.checkCancellation()
+        let prefersAlternate = defaults.bool(forKey: "desktopAlternatePort")
+        let result: DesktopState
         do {
-            return try await exchange(request, host: host, key: key, alternate: prefersAlternate)
+            result = try await exchange(request, host: host, key: key, alternate: prefersAlternate)
         } catch ConnectionError.noChallenge {
             try Task.checkCancellation()
-            return try await exchange(request, host: host, key: key, alternate: !prefersAlternate)
+            result = try await exchange(request, host: host, key: key, alternate: !prefersAlternate)
         }
+        if defaults.string(forKey: "desktopAddress") == host {
+            defaults.set(homeCandidate(host: host, paired: host, address: result.homeAddress), forKey: "desktopHomeAddress")
+        }
+        return result
     }
 
     private enum ConnectionError: Error { case noChallenge }
 
-    private static func exchange(_ request: DesktopRequest, host: String, key: Data, alternate: Bool) async throws -> DesktopState {
-        let connection = NWConnection(host: NWEndpoint.Host(host), port: alternate ? 43821 : 47821, using: .tcp)
+    private static func exchange(_ request: DesktopRequest, host: String, key: Data, alternate: Bool, home: Bool = false) async throws -> DesktopState {
+        let parameters = NWParameters.tcp
+        if home { parameters.requiredInterfaceType = .wifi }
+        let connection = NWConnection(host: NWEndpoint.Host(host), port: alternate ? 43821 : 47821, using: parameters)
         let queue = DispatchQueue(label: "Glowharp.Desktop")
         connection.start(queue: queue)
         let timeout = DispatchWorkItem { connection.cancel() }
-        queue.asyncAfter(deadline: .now() + 8, execute: timeout)
+        queue.asyncAfter(deadline: .now() + (home ? 1.5 : 8), execute: timeout)
         defer { timeout.cancel(); connection.cancel() }
 
         func receive(_ count: Int) async throws -> Data {
@@ -128,15 +156,16 @@ enum DesktopClient {
         }
         timeout.cancel()
         let replyTimeout = DispatchWorkItem { connection.cancel() }
-        queue.asyncAfter(deadline: .now() + (request.action == "preview" ? 135 : (request.action == "list" ? 8 : 48)), execute: replyTimeout)
+        queue.asyncAfter(deadline: .now() + (request.action == "preview" ? 135 : (request.action == "list" ? (home ? 1.5 : 8) : 48)), execute: replyTimeout)
         defer { replyTimeout.cancel() }
         let header = try await receive(4)
         let size = header.reduce(0) { $0 * 256 + Int($1) }
         guard (29...1048576).contains(size) else { throw LinkError.response }
         let reply = try await receive(size)
         let data = try AES.GCM.open(AES.GCM.SealedBox(combined: reply), using: secret, authenticating: packet.prefix(12))
-        let result = try JSONDecoder().decode(DesktopState.self, from: data)
-        UserDefaults.standard.set(alternate, forKey: "desktopAlternatePort")
+        var result = try JSONDecoder().decode(DesktopState.self, from: data)
+        result.usedHomeWiFi = home
+        if !home { UserDefaults.standard.set(alternate, forKey: "desktopAlternatePort") }
         return result
     }
 }

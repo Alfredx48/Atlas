@@ -41,6 +41,13 @@ func testSceneMatch() {
         }
     }
     let bulb = Bulb(id: a, name: "A", isOn: true, confirmed: Date())
+    let vpn = "100.64.0.10", homeIP = "192.168.1.20"
+    precondition(DesktopClient.homeCandidate(host: vpn, paired: vpn, address: homeIP) == homeIP)
+    precondition(DesktopClient.homeCandidate(host: vpn, paired: "100.64.0.11", address: homeIP) == nil)
+    precondition(DesktopClient.homeCandidate(host: homeIP, paired: homeIP, address: homeIP) == nil)
+    for invalid in ["", "8.8.8.8", "192.168.1.255", "localhost", vpn] {
+        precondition(DesktopClient.homeCandidate(host: vpn, paired: vpn, address: invalid) == nil)
+    }
     let other = Bulb(id: b, name: "B", isOn: true, confirmed: Date())
     var bedroom = bulb
     bedroom.room = "Bedroom"

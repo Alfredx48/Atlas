@@ -21,7 +21,7 @@ struct UnifiedHome: View {
         }
         if pc.offline { return "PC offline" }
         if pc.desktop == nil { return "Connecting to PC…" }
-        let network = NetworkLight.tailscaleAddress(host) ? "Tailscale" : "Home network"
+        let network = pc.desktop?.usedHomeWiFi == true ? "Home Wi-Fi" : (NetworkLight.tailscaleAddress(host) ? "Tailscale" : "Home network")
         return choice == .automatic ? "Automatic · PC · " + network : "PC · " + network
     }
 
@@ -112,6 +112,7 @@ private struct ConnectionSettings: View {
     @State private var code = ""
     @State private var tailscale = true
     @State private var working = false
+    @AppStorage("desktopHomeAddress") private var homeIP = ""
     @State private var forgetting = false
     @State private var error = ""
 
@@ -124,6 +125,12 @@ private struct ConnectionSettings: View {
                             ForEach(RouteChoice.allCases, id: \.self) { Text($0.rawValue) }
                         }.pickerStyle(.segmented)
                         Label(host, systemImage: "desktopcomputer")
+                        if NetworkLight.tailscaleAddress(host) {
+                            TextField("Home Wi-Fi IP (optional)", text: $homeIP).keyboardType(.decimalPad)
+                            Text(homeIP.isEmpty ? "Enable home access on Windows, then enter the PC’s local IP or check once over Tailscale." :
+                                 (NetworkLight.privateAddress(homeIP) ? "Uses home Wi-Fi first, then Tailscale." : "Enter a private IPv4 address."))
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
                         Button("Check PC connection") { check() }
                         if choice == .phone {
                             Text("Phone stays on direct control. Automatic can use a paired computer when Bluetooth is unavailable.")
@@ -159,6 +166,7 @@ private struct ConnectionSettings: View {
                             .confirmationDialog("Remove this PC and its saved code?", isPresented: $forgetting) {
                                 Button("Forget PC", role: .destructive) {
                                     try? DesktopClient.remember(nil)
+                                    homeIP = ""
                                     host = ""
                                     choice = .automatic
                                     LampLinks.saved = LampLinks()
@@ -209,12 +217,14 @@ private struct ConnectionSettings: View {
                     try DesktopClient.remember(key)
                     pc.configurePC(destination)
                     host = destination
+                    homeIP = DesktopClient.homeCandidate(host: destination, paired: destination, address: state.homeAddress) ?? ""
                     choice = .automatic
                     code = ""
                 }
                 try pc.applySnapshot(state)
                 links = LampLinks.saved
-                error = choice == .phone ? "PC reachable. Select PC to use it." : "PC connected"
+                let network = state.usedHomeWiFi == true ? "Home Wi-Fi" : (NetworkLight.tailscaleAddress(destination) ? "Tailscale" : "Home network")
+                error = "PC connected · " + network + (choice == .phone ? ". Select PC to use it." : "")
             } catch { self.error = "Check the PC address, code and network connection." }
         }
     }
