@@ -5,28 +5,25 @@ import WidgetKit
 @main
 struct LightSwitchApp: App {
     @StateObject private var hue = HueController.shared
-    @AppStorage("desktopMode") private var desktopMode = false
     @Environment(\.scenePhase) private var phase
     init() {
         _ = ProStore.shared
         LightShortcuts.updateAppShortcutParameters()
     }
     var body: some Scene { WindowGroup {
-        Group {
-            if desktopMode { DesktopRemote() }
-            else { Home(hue: hue) }
-        }.preferredColorScheme(.dark).tint(Color.amber)
+        UnifiedHome(phone: hue)
+            .preferredColorScheme(.dark).tint(Color.amber)
             .onChange(of: phase, initial: true) { _, next in
-                if next != .inactive { hue.setForeground(next == .active && !desktopMode) }
                 if next == .active { Task { await ProStore.shared.refresh() } }
             }
-            .onChange(of: desktopMode) { _, enabled in hue.setForeground(phase == .active && !enabled) }
     } }
 }
 
 struct Home: View {
     @ObservedObject var hue: HueController
-    @AppStorage("desktopMode") private var desktopMode = false
+    let connection: String
+    @Binding var dashboardVisible: Bool
+    let configure: () -> Void
     private struct EditorTarget: Identifiable {
         let id: String
         let title: String
@@ -50,7 +47,14 @@ struct Home: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     HStack {
-                        Text("Glowharp").accessibilityAddTraits(.isHeader).font(.system(.largeTitle, design: .rounded, weight: .bold))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Glowharp").accessibilityAddTraits(.isHeader).font(.system(.largeTitle, design: .rounded, weight: .bold))
+                            Button(action: configure) {
+                                Label(connection, systemImage: hue.throughPC ? "desktopcomputer" : "iphone")
+                                    .font(.caption.weight(.semibold)).foregroundStyle(Color.amber)
+                                    .padding(.vertical, 5)
+                            }.disabled(hue.busy || hue.draining).accessibilityHint("Choose a connection")
+                        }
                         Spacer()
                         if !hue.bulbs.isEmpty {
                             Button { Task { await refresh() } } label: {
@@ -63,7 +67,13 @@ struct Home: View {
                                 .frame(width: 44, height: 44).background(.white.opacity(0.08), in: Circle())
                         }.accessibilityLabel("Settings")
                     }
-                    if hue.bulbs.isEmpty {
+                    if hue.throughPC && hue.bulbs.isEmpty {
+                        ContentUnavailableView {
+                            Label(connection, systemImage: "desktopcomputer")
+                        } description: {
+                            Text(hue.desktop == nil ? "Check sharing on your PC or choose Phone to use nearby lights." : "Add lights in Glowharp on Windows, then refresh.")
+                        } actions: { Button("Connection settings", action: configure).foregroundStyle(Color.amber) }
+                    } else if hue.bulbs.isEmpty {
                         VStack(spacing: 18) {
                             LampMark(color: .amber, lit: true, size: 86)
                             Text("Add your first light").font(.title2.bold())
@@ -77,7 +87,7 @@ struct Home: View {
                         }.frame(maxWidth: .infinity).padding(.vertical, 60)
                     } else {
                         allLights
-                        ScenesSection(hue: hue)
+                        ScenesSection(hue: hue, dashboardVisible: $dashboardVisible)
                         VStack(spacing: 10) {
                             HStack {
                                 Text("My lights").accessibilityAddTraits(.isHeader).font(.title2.bold())
@@ -96,8 +106,8 @@ struct Home: View {
             .toolbar(.hidden, for: .navigationBar)
             .buttonStyle(.plain)
             .safeAreaInset(edge: .bottom) { status }
-            .sheet(item: $editor) { item in
-                LightEditor(hue: hue, id: item.id, title: item.title, draft: item.draft)
+            .sheet(item: $editor, onDismiss: { dashboardVisible = true }) { item in
+                LightEditor(hue: hue, id: item.id, title: item.title, draft: item.draft).onAppear { dashboardVisible = false }
             }
             .alert("Lamp details", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } }), presenting: editing) { bulb in
                 TextField("Name", text: $name)
@@ -109,11 +119,12 @@ struct Home: View {
                 Button("Remove \(bulb.name)", role: .destructive) { hue.edit(bulb, name: nil) }
             }
             .refreshable { await refresh() }
-            .onAppear { Diagnostics.log("App view appeared") }
+            .onAppear { dashboardVisible = true; Diagnostics.log("App view appeared") }
+            .onDisappear { dashboardVisible = false }
         }
         .sheet(isPresented: $showPro) { ProSheet() }
         .task(id: phase) {
-            guard phase == .active, !refreshedOnEntry else { return }
+            guard !hue.throughPC, phase == .active, !refreshedOnEntry else { return }
             refreshedOnEntry = true
             await refresh()
         }
@@ -137,7 +148,7 @@ struct Home: View {
                 if hue.busy { ProgressView() }
                 Text(hue.message).font(.footnote).lineLimit(4)
                 Spacer()
-                if hue.busy { Button("Stop") { hue.cancel() }.disabled(hue.stopping) }
+                if hue.busy && !hue.throughPC { Button("Stop") { hue.cancel() }.disabled(hue.stopping) }
                 if !hue.busy {
                     Button { hue.dismissMessage() } label: {
                         Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
@@ -150,9 +161,10 @@ struct Home: View {
     private var settings: some View {
         List {
             Section {
-                Button { desktopMode = true } label: { Label("Desktop mode", systemImage: "desktopcomputer") }
-                    .disabled(hue.busy)
-            } footer: { Text("Use lights connected to Glowharp on your Windows PC.") }
+                Button(action: configure) { Label("Connection · " + connection, systemImage: "antenna.radiowaves.left.and.right") }
+                    .disabled(hue.busy || hue.draining)
+            }
+            if !hue.throughPC {
             discovery
             Section("Experimental") {
                 NavigationLink { NetworkSetup(hue: hue) } label: {
@@ -160,6 +172,9 @@ struct Home: View {
                 }
                 Text("WiZ, LIFX and Govee LAN • Hue Bridge and Matter via Home Assistant")
                     .font(.caption).foregroundStyle(.secondary)
+            }
+            } else {
+                Section("PC lights") { Text("Add and manage lamps in Glowharp on Windows. Match them under Connection to use your phone’s names and rooms.") }
             }
             if !hue.bulbs.isEmpty {
                 Section("Detected controls") {
@@ -184,7 +199,7 @@ struct Home: View {
                 Text("Glowharp is an independent app for compatible Philips Hue Bluetooth lights. It is not affiliated with Signify.")
             }
             Section("Personalize") {
-                NavigationLink { LayoutEditor(bulbs: hue.bulbs) } label: {
+                NavigationLink { LayoutEditor(bulbs: HueController.shared.bulbs) } label: {
                     Label("Widget layout", systemImage: "square.grid.2x2")
                 }
                 NavigationLink { SiriGuide() } label: {
@@ -331,9 +346,19 @@ struct Home: View {
             Menu {
                 Button("Turn on") { Task { await hue.run(.on, id: id) } }
                 Button("Turn off") { Task { await hue.run(.off, id: id) } }
-                Button("Rename or set room") { name = bulb.name; room = bulb.room ?? ""; editing = bulb }
+                if !hue.throughPC { Button("Rename or set room") { name = bulb.name; room = bulb.room ?? ""; editing = bulb } }
+                NavigationLink("Set scene") {
+                    SceneGallery(hue: hue, scenes: .constant([]), target: bulb.id)
+                }
+                if let names = hue.desktop?.scenes, !names.isEmpty {
+                    Menu("Saved on PC") {
+                        ForEach(names, id: \.self) { name in
+                            Button(name) { Task { await hue.applySavedPC(name, to: bulb.id) } }
+                        }
+                    }
+                }
                 Button("Check power") { Task { await hue.run(.on, id: id, capture: true) } }
-                Button("Remove", role: .destructive) { removing = bulb }
+                if !hue.throughPC { Button("Remove", role: .destructive) { removing = bulb } }
             } label: {
                 Image(systemName: "ellipsis").frame(width: 44, height: 44).foregroundStyle(.secondary)
             }.disabled(hue.busy).opacity(hue.busy ? 0.5 : 1).accessibilityLabel("Manage \(title)")

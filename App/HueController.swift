@@ -12,6 +12,13 @@ struct Nearby: Identifiable {
 // UI actions, deadlines and CoreBluetooth delegate callbacks all run on the main queue.
 final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     static let shared = HueController()
+    // The dashboard's PC controller is separate from the direct controller used by intents.
+    @Published private(set) var desktop: DesktopState?
+    @Published private(set) var offline = false
+    private(set) var desktopHost: String?
+    private var remoteIDs: [UUID: String] = [:]
+    private var remoteRevision = 0
+    var throughPC: Bool { desktopHost != nil }
     private var pendingResult: CheckedContinuation<Bool, Never>?
     private var operationTimeout: DispatchWorkItem?
 
@@ -87,6 +94,10 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         }
         guard !selected.isEmpty else { report("Add a bulb or choose a saved light."); return false }
         activeScene = nil
+        if throughPC {
+            return await runDesktop(action, selected: selected, plan: plan, looks: looks,
+                                    changes: changes, scene: scene, sceneKey: sceneKey, capture: capture)
+        }
         confirmedCount = 0
         stopping = false
         running = true
@@ -229,7 +240,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     }
 
     func prepareConnections(id: String = "all") {
-        guard foreground, !busy, CBManager.authorization == .allowedAlways else { return }
+        guard !throughPC, foreground, !busy, CBManager.authorization == .allowedAlways else { return }
         for bulb in bulbs where bulb.network == nil && (id == "all" || id == bulb.id.uuidString) {
             let worker = workers[bulb.id] ?? HueController()
             workers[bulb.id] = worker
@@ -246,7 +257,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     }
 
     func scan() {
-        guard !busy else { return }
+        guard !throughPC, !busy else { return }
         closeWarmConnections()
         nearby = []
         begin(nil, power: nil)
@@ -264,7 +275,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     }
 
     func edit(_ bulb: Bulb, name: String?, room: String? = nil) {
-        guard !busy, let index = bulbs.firstIndex(where: { $0.id == bulb.id }) else { return }
+        guard !throughPC, !busy, let index = bulbs.firstIndex(where: { $0.id == bulb.id }) else { return }
         var updated = bulbs
         if let name {
             let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -809,7 +820,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
 extension HueController {
     @MainActor
     func addNetwork(_ link: NetworkLight, name: String, token: String) async throws {
-        guard !busy, link.valid, !bulbs.contains(where: { $0.network == link }) else { throw LinkError.address }
+        guard !throughPC, !busy, link.valid, !bulbs.contains(where: { $0.network == link }) else { throw LinkError.address }
         let reading = try await NetworkClient(light: link, token: token).read()
         try Task.checkCancellation()
         var updated = Bulb.loadAll()
@@ -872,5 +883,124 @@ private extension Bulb {
         look = reading.tone
         confirmedBrightness = reading.level
         toneOnly = reading.level == nil
+    }
+}
+
+extension HueController {
+    func configurePC(_ host: String) {
+        remoteRevision += 1
+        desktopHost = host
+        bulbs = []
+        desktop = nil
+        activeScene = nil
+        remoteIDs = [:]
+        unreachable = []
+        offline = false
+        message = ""
+    }
+
+    func applySnapshot(_ snapshot: DesktopState) throws {
+        var mapping = LampLinks.saved
+        let local = HueController.shared.bulbs
+        var ids: [UUID: String] = [:]
+        var missing = Set<UUID>()
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let updated = try snapshot.lamps.map { lamp -> Bulb in
+            guard let id = mapping.identity(lamp.id), ids[id] == nil else { throw LinkError.response }
+            ids[id] = lamp.id
+            if lamp.failed || lamp.on == nil { missing.insert(id) }
+            let direct = local.first { $0.id == id }
+            let previous = bulbs.first { $0.id == id }
+            let seen = lamp.seen.flatMap { parser.date(from: $0) } ?? previous?.confirmed ?? Date()
+            return Bulb(id: id, name: direct?.name ?? lamp.name, isOn: lamp.on == true, confirmed: seen,
+                        look: lamp.look, confirmedBrightness: lamp.level.map { Double($0) },
+                        room: direct?.room, controls: direct?.controls)
+        }
+        mapping.lastPC = snapshot.lamps.map(\.id)
+        if mapping.lastPC != LampLinks.saved.lastPC { LampLinks.saved = mapping }
+        remoteIDs = ids
+        bulbs = updated.sorted { a,b in
+            (local.firstIndex { $0.id == a.id } ?? local.count) < (local.firstIndex { $0.id == b.id } ?? local.count)
+        }
+        desktop = snapshot
+        unreachable = missing
+        offline = false
+        activeScene = missing.isEmpty ? SceneMatch.resolve(SceneMatch.readings(bulbs)) : nil
+    }
+
+    @MainActor func pollPC(refresh: Bool) async {
+        guard let host = desktopHost, !busy, !draining else { return }
+        guard let key = DesktopClient.savedKey() else { offline = true; return }
+        remoteRevision += 1
+        let started = remoteRevision
+        do {
+            let read = refresh || offline || desktop == nil
+            let state = try await DesktopClient.send(DesktopRequest(action: read ? "refresh" : "list"), host: host, key: key)
+            guard !Task.isCancelled, started == remoteRevision else { return }
+            try applySnapshot(state)
+        } catch {
+            guard !Task.isCancelled, started == remoteRevision else { return }
+            offline = true
+            activeScene = nil
+            unreachable = Set(bulbs.map(\.id))
+        }
+    }
+
+    @MainActor private func runDesktop(_ action: PowerAction, selected: [Bulb], plan: [UUID: SceneLamp],
+                                       looks: [UUID: LightLook], changes: LookFields,
+                                       scene: LightScene?, sceneKey: String?, capture: Bool) async -> Bool {
+        let power = action == .toggle ? !selected.contains(where: \.isOn) : action == .on
+        var values: [String: DesktopRequest.Change] = [:]
+        for bulb in selected {
+            guard let address = remoteIDs[bulb.id] else { return false }
+            let lamp = plan[bulb.id]
+            let on = lamp?.on ?? power
+            let fields = lamp?.fields ?? changes
+            let setting = lamp?.settings ?? looks[bulb.id]
+            values[address] = DesktopRequest.Change(power: on,
+                level: on && fields.contains(.level) ? setting.map { max(1,min(100,Int($0.brightness.rounded()))) } : nil,
+                tone: on && fields.contains(.tone) ? setting?.tone : nil)
+        }
+        let request = capture ? DesktopRequest(action: "refresh", target: selected.count == 1 ? values.keys.first : nil)
+                              : DesktopRequest(action: "apply", changes: values)
+        let applied = scene.map { (sceneKey ?? $0.id.uuidString, $0.name) }
+        return await performPC(request, count: selected.count, applied: applied)
+    }
+
+    @MainActor func applySavedPC(_ name: String, to id: UUID? = nil) async {
+        let address = id.flatMap { remoteIDs[$0] }
+        guard id == nil || address != nil else { return }
+        _ = await performPC(DesktopRequest(action: "scene", target: address, scene: name),
+                            count: id == nil ? bulbs.count : 1, applied: ("pc-" + name, name))
+    }
+
+    @MainActor func performPC(_ request: DesktopRequest, count: Int, applied: (String,String)? = nil) async -> Bool {
+        guard !busy, let host = desktopHost, let key = DesktopClient.savedKey() else { return false }
+        remoteRevision += 1
+        running = true
+        stopping = false
+        confirmedCount = 0
+        message = "Contacting PC…"
+        defer { running = false; stopping = false }
+        do {
+            let result = try await DesktopClient.send(request, host: host, key: key)
+            try applySnapshot(result)
+            confirmedCount = Int(result.message.split(separator: " ").first ?? "") ?? 0
+            let ok = result.message == "\(count) of \(count) confirmed"
+            if ok && count == bulbs.count, let applied {
+                activeScene = SceneMatch.resolve(SceneMatch.readings(bulbs), applied: applied)
+            }
+            message = result.message
+            if !ok { edits = EditQueue() }
+            return ok
+        } catch {
+            offline = true
+            activeScene = nil
+            edits = EditQueue()
+            unreachable = Set(bulbs.map(\.id))
+            message = "PC didn’t confirm. Refresh before repeating a change."
+            return false
+        }
     }
 }

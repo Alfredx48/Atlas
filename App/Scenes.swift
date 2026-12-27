@@ -4,6 +4,11 @@ import AppIntents
 
 struct ScenesSection: View {
     @ObservedObject var hue: HueController
+    @Binding var dashboardVisible: Bool
+    private var available: [LightScene] {
+        let ids = Set(hue.bulbs.map(\.id))
+        return scenes.filter { !$0.lamps.isEmpty && $0.lamps.allSatisfy { ids.contains($0.id) } }
+    }
     @State private var feedbackID = ""
     @State private var feedback = ""
     @State private var scenes: [LightScene] = []
@@ -54,7 +59,7 @@ struct ScenesSection: View {
             if let match = hue.activeScene { ActiveSceneLabel(name: match.name) }
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 12) {
-                    ForEach(scenes.filter(\.favorite) + scenes.filter { !$0.favorite }) { scene in
+                    ForEach(available.filter(\.favorite) + available.filter { !$0.favorite }) { scene in
                         let palette = scene.lamps.map { $0.on ? ($0.tone?.color ?? Color.amber) : Color.gray }
                         ZStack(alignment: .topTrailing) {
                             Button {
@@ -75,6 +80,16 @@ struct ScenesSection: View {
                             }.accessibilityLabel("Edit \(scene.name)")
                         }
                     }
+                    ForEach(hue.desktop?.scenes ?? [], id: \.self) { name in
+                        Button {
+                            Task { await hue.applySavedPC(name) }
+                        } label: {
+                            card(name, key: "pc-" + name, palette: [.amber]) {
+                                LinearGradient(colors: [.indigo, .black], startPoint: .topLeading, endPoint: .bottomTrailing)
+                                    .overlay(Image(systemName: "desktopcomputer").foregroundStyle(.white))
+                            }
+                        }.disabled(hue.busy)
+                    }
                     ForEach(GalleryRecipe.all) { recipe in
                         Button {
                             apply(recipe.scene(for: hue.bulbs), key: "preset-\(recipe.id)")
@@ -86,6 +101,10 @@ struct ScenesSection: View {
                     }
                 }.scrollTargetLayout()
             }.scrollTargetBehavior(.viewAligned).scrollClipDisabled()
+            if available.count < scenes.count {
+                Text("Some saved scenes need lights unavailable on this connection. Check your light matches in Connection.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             if !error.isEmpty { Text(error).font(.footnote) }
         }
         .onAppear {
@@ -93,8 +112,8 @@ struct ScenesSection: View {
             catch { self.error = "Couldn’t read saved scenes." }
         }
         .sheet(isPresented: $showPro) { ProSheet() }
-        .sheet(item: $editing) { scene in
-            SceneEditor(draft: scene, bulbs: hue.bulbs, scenes: $scenes)
+        .sheet(item: $editing, onDismiss: { dashboardVisible = true }) { scene in
+            SceneEditor(draft: scene, bulbs: hue.bulbs, scenes: $scenes).onAppear { dashboardVisible = false }
         }
     }
     private func apply(_ scene: LightScene, key: String) {

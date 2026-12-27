@@ -10,6 +10,7 @@ struct DesktopState: Decodable {
         let level: Int?
         let failed: Bool
         let tone: Data?
+        let seen: String?
 
         var look: LightLook? {
             guard let tone else { return nil }
@@ -31,6 +32,12 @@ struct DesktopRequest: Encodable {
     var target: String? = nil
     var level: Int? = nil
     var scene: String? = nil
+    struct Change: Encodable {
+        let power: Bool
+        var level: Int?
+        var tone: Data?
+    }
+    var changes: [String: Change]? = nil
 }
 
 enum DesktopClient {

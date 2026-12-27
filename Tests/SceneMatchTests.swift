@@ -1,6 +1,19 @@
 import Foundation
 
 func testSceneMatch() {
+    let a = UUID(), b = UUID()
+    let first = "000000001234ABCD", second = "000000009876CDEF"
+    var links = LampLinks(lastPC: [first, second])
+    precondition(links.identity(first) != nil && links.identity(first) != links.identity(second))
+    precondition(links.identity("bad") == nil && !links.complete(for: []))
+    links.link(first, to: a)
+    precondition(!links.complete(for: [a, b]))
+    links.link(second, to: a)
+    precondition(links.links[first] == nil)
+    links.link(first, to: b)
+    precondition(links.complete(for: [a, b]) && !links.complete(for: [a]))
+    links.link(second, to: nil)
+    precondition(!links.complete(for: [a, b]))
     let suite = "Glowharp.SceneTests." + UUID().uuidString
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }

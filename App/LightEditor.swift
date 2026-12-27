@@ -91,7 +91,7 @@ struct LightEditor: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if hue.busy { Button("Stop") { hue.cancel() }.disabled(hue.stopping) }
+                if hue.busy && !hue.throughPC { Button("Stop") { hue.cancel() }.disabled(hue.stopping) }
                 Button("Done") { dismiss() }.bold().tint(Color.amber)
             }
         }

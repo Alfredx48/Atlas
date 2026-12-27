@@ -3,6 +3,7 @@ import SwiftUI
 struct SceneGallery: View {
     @ObservedObject var hue: HueController
     @Binding var scenes: [LightScene]
+    var target: UUID? = nil
     @ObservedObject private var store = ProStore.shared
     @State private var showPro = false
     @State private var collection = "All scenes"
@@ -13,7 +14,7 @@ struct SceneGallery: View {
     @State private var applying = false
 
     private var matches: [GalleryRecipe] {
-        (GalleryRecipe.all + GalleryRecipe.additions).filter {
+        (GalleryRecipe.all + GalleryRecipe.actionExtras + GalleryRecipe.additions).filter {
             (collection == "All scenes" || $0.collection == collection) &&
             (search.isEmpty || $0.name.localizedCaseInsensitiveContains(search))
         }
@@ -22,7 +23,7 @@ struct SceneGallery: View {
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 20) {
-                Text("Set a scene on all lights, or edit a copy to choose a different color for each lamp.")
+                Text(target != nil ? "Set a scene on this light only." : "Set a scene on all lights, or edit a copy to choose a different color for each lamp.")
                     .font(.subheadline).foregroundStyle(.secondary)
                 ForEach(matches) { recipe in
                     card(recipe)
@@ -57,7 +58,7 @@ struct SceneGallery: View {
         let offset = offsets[recipe.id, default: 0]
         return VStack(spacing: 0) {
             Group {
-                if recipe.collection == "Originals" {
+                if GalleryRecipe.all.contains(where: { $0.id == recipe.id }) {
                     Image("gallery\(recipe.id)").resizable().scaledToFit()
                 } else {
                     LinearGradient(colors: recipe.colors.indices.map {
@@ -97,7 +98,9 @@ struct SceneGallery: View {
                 }.frame(minHeight: 44)
                 HStack {
                     Button {
-                        let scene = recipe.scene(for: hue.bulbs, offset: offset)
+                        let lights = hue.bulbs.filter { target == nil || $0.id == target }
+                        guard !lights.isEmpty else { return }
+                        let scene = recipe.scene(for: lights, offset: offset)
                         selected = recipe.id
                         applying = true
                         Task {
@@ -108,6 +111,7 @@ struct SceneGallery: View {
                         Text(applying && selected == recipe.id ? "Setting…" : "Set once")
                             .frame(maxWidth: .infinity)
                     }.buttonStyle(.borderedProminent)
+                    if target == nil {
                     Button {
                         guard ProAccess.canSave(count: scenes.count, existing: false, isPro: store.isPro) else {
                             showPro = true
@@ -123,6 +127,7 @@ struct SceneGallery: View {
                     } label: {
                         Label("Edit copy", systemImage: "pencil").frame(maxWidth: .infinity)
                     }.buttonStyle(.bordered)
+                    }
                 }.controlSize(.large)
             }.padding([.horizontal,.bottom]).padding(.top, 4)
                 .disabled(hue.busy || applying)
