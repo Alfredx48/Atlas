@@ -45,6 +45,25 @@ func testSceneMatch() {
     var bedroom = bulb
     bedroom.room = "Bedroom"
     let lamps = [bedroom, other]
+    let mapping = LampLinks(links: [first: b, second: a], lastPC: [first, second])
+    let preview = AssistantProposal(title: "Reading", changes: [
+        first: .init(power: true, level: 40, tone: Data([114, 1])),
+        second: .init(power: false)
+    ])
+    let wire = try! JSONDecoder().decode(DesktopState.self, from: Data(#"{"message":"Preview ready","scenes":[],"recipes":[],"lamps":[],"proposal":{"title":"Reading","changes":{"000000001234ABCD":{"power":true,"level":40,"tone":"cgE="}}}}"#.utf8))
+    let partial = try! wire.proposal!.scene(targets: [first,second], bulbs: lamps, links: mapping)
+    precondition(partial.lamps.count == 1 && partial.lamps[0].id == b && partial.lamps[0].brightness == 40)
+    precondition(partial.lamps[0].tone?.tone == Data([114,1]))
+    let both = try! preview.scene(targets: [first,second], bulbs: lamps, links: mapping)
+    precondition(both.lamps.map(\.id) == [b,a] && !both.lamps[1].on && both.lamps[1].settings == nil)
+    precondition((try? preview.scene(targets: [first], bulbs: lamps, links: mapping)) == nil)
+    precondition((try? preview.scene(targets: [first,second], bulbs: [bulb], links: mapping)) == nil)
+    for invalid in [DesktopRequest.Change(power: false, level: 10), .init(power: true, level: 101),
+                    .init(power: true, tone: Data([0,0]))] {
+        let bad = AssistantProposal(title: "Invalid", changes: [first: invalid])
+        precondition((try? bad.scene(targets: [first], bulbs: lamps, links: mapping)) == nil)
+    }
+    print("Assistant preview checks passed")
     let dim = BrightnessAction.settings("level:1", scope: "room:Bedroom", bulbs: lamps)
     precondition(dim.count == 1 && dim[a]?.brightness == 1)
     precondition(BrightnessAction.settings("level:100", scope: "all", bulbs: lamps).count == 2)

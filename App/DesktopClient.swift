@@ -25,6 +25,7 @@ struct DesktopState: Decodable {
     let lamps: [Lamp]
     let scenes: [String]
     let recipes: [Recipe]
+    let proposal: AssistantProposal?
 }
 
 struct DesktopRequest: Encodable {
@@ -32,12 +33,13 @@ struct DesktopRequest: Encodable {
     var target: String? = nil
     var level: Int? = nil
     var scene: String? = nil
-    struct Change: Encodable {
+    struct Change: Codable {
         let power: Bool
         var level: Int?
         var tone: Data?
     }
     var changes: [String: Change]? = nil
+    var assistant: AssistantQuery? = nil
 }
 
 enum DesktopClient {
@@ -126,7 +128,7 @@ enum DesktopClient {
         }
         timeout.cancel()
         let replyTimeout = DispatchWorkItem { connection.cancel() }
-        queue.asyncAfter(deadline: .now() + (request.action == "list" ? 8 : 48), execute: replyTimeout)
+        queue.asyncAfter(deadline: .now() + (request.action == "preview" ? 135 : (request.action == "list" ? 8 : 48)), execute: replyTimeout)
         defer { replyTimeout.cancel() }
         let header = try await receive(4)
         let size = header.reduce(0) { $0 * 256 + Int($1) }

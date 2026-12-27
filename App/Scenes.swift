@@ -11,6 +11,7 @@ struct ScenesSection: View {
     @State private var feedbackID = ""
     @State private var feedback = ""
     @State private var scenes: [LightScene] = []
+    @State private var assistant = false
     @State private var editing: LightScene?
     @State private var error = ""
     @ObservedObject private var store = ProStore.shared
@@ -22,6 +23,17 @@ struct ScenesSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            Button {
+                dashboardVisible = false
+                assistant = true
+            } label: {
+                HStack {
+                    Label("Lighting assistant", systemImage: "sparkles").font(.headline)
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption.bold())
+                }.foregroundStyle(Color.amber).padding(16)
+                    .background(Color.amber.opacity(0.10), in: RoundedRectangle(cornerRadius: 18))
+            }.disabled(hue.busy)
             HStack {
                 Text("Scenes").accessibilityAddTraits(.isHeader).font(.title2.bold())
                 Spacer()
@@ -109,6 +121,9 @@ struct ScenesSection: View {
         .onAppear {
             do { scenes = try LightScene.read() }
             catch { self.error = "Couldn’t read saved scenes." }
+        }
+        .sheet(isPresented: $assistant, onDismiss: { dashboardVisible = true }) {
+            LightingAssistant(hue: hue, scenes: $scenes)
         }
         .sheet(isPresented: $showPro) { ProSheet() }
         .sheet(item: $editing, onDismiss: { dashboardVisible = true }) { scene in
