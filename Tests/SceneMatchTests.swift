@@ -14,12 +14,21 @@ func testSceneMatch() {
     precondition(links.complete(for: [a, b]) && !links.complete(for: [a]))
     links.link(second, to: nil)
     precondition(!links.complete(for: [a, b]))
+    let connected: Set<Int> = [1, 2]
+    precondition(!RouteChoice.ready([], connected: connected.contains))
+    precondition(RouteChoice.ready([1], connected: connected.contains))
+    precondition(RouteChoice.ready([1, 2], connected: connected.contains))
+    precondition(!RouteChoice.ready([1, 2, 3], connected: connected.contains))
     for route in RouteChoice.allCases {
         for host in ["", "pc"] {
             for offline in [true, false] {
                 for linked in [true, false] {
-                    let expected = !host.isEmpty && (route == .pc || (route == .automatic && (!offline || !linked)))
-                    precondition(route.usesPC(host: host, offline: offline, linked: linked) == expected)
+                    for ready in [true, false] {
+                        let expected = !host.isEmpty && (route == .pc ||
+                            (route == .automatic && (!linked || (!offline && !ready))))
+                        precondition(route.usesPC(host: host, offline: offline, linked: linked,
+                                                  bluetoothReady: ready) == expected)
+                    }
                 }
             }
         }

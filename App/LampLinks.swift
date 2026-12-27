@@ -37,6 +37,10 @@ struct LampLinks: Codable {
 }
 
 enum RouteChoice: String, CaseIterable {
+    static func ready<ID: Hashable>(_ targets: Set<ID>, connected: (ID) -> Bool) -> Bool {
+        !targets.isEmpty && targets.allSatisfy(connected)
+    }
+
     case automatic = "Automatic", phone = "Phone", pc = "PC"
 
     static var saved: Self { load(from: .standard) }
@@ -58,7 +62,12 @@ enum RouteChoice: String, CaseIterable {
         return defaults.string(forKey: "routeChoice").flatMap(Self.init(rawValue:)) ?? .automatic
     }
 
-    func usesPC(host: String, offline: Bool, linked: Bool) -> Bool {
-        !host.isEmpty && self != .phone && !(self == .automatic && offline && linked)
+    func usesPC(host: String, offline: Bool, linked: Bool, bluetoothReady: Bool = false) -> Bool {
+        guard !host.isEmpty else { return false }
+        switch self {
+        case .phone: return false
+        case .pc: return true
+        case .automatic: return !(linked && (bluetoothReady || offline))
+        }
     }
 }

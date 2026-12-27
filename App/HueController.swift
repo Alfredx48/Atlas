@@ -27,6 +27,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     private var operationTimeout: DispatchWorkItem?
 
     private var networkJobs: [UUID: Task<NetworkReading, Error>] = [:]
+    private weak var connectionOwner: HueController?
     private var workers: [UUID: HueController] = [:]
     private var batch: PowerBatch?
     private var toneBatch: PowerBatch?
@@ -97,6 +98,51 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
             return id == "all" || bulb.id.uuidString == id
         }
         guard !selected.isEmpty else { report("Add a bulb or choose a saved light."); return false }
+        // The dashboard may still be displaying the previous route (for example,
+        // during a drag). Recheck the actual targets before dispatching any write.
+        let phone = Self.shared, remote = Self.pc
+        let targetIDs = Set(selected.map(\.id))
+        if !capture, RouteChoice.saved == .automatic, phone.matched,
+           let host = remote.desktopHost, !host.isEmpty,
+           host == UserDefaults.standard.string(forKey: "desktopAddress") {
+            if self === remote && phone.bluetoothReady(for: targetIDs) {
+                guard !phone.busy, !phone.draining else { return false }
+                running = true
+                defer { running = false }
+                let ok = await phone.run(action, id: id, looks: looks, changes: changes,
+                                         scene: scene, sceneKey: sceneKey, scope: targetIDs)
+                message = phone.message
+                confirmedCount = phone.confirmedCount
+                activeScene = phone.activeScene
+                for index in bulbs.indices where targetIDs.contains(bulbs[index].id) {
+                    let lampID = bulbs[index].id
+                    if let local = phone.bulbs.first(where: { $0.id == lampID }) { bulbs[index] = local }
+                    if phone.unreachable.contains(lampID) { unreachable.insert(lampID) }
+                    else { unreachable.remove(lampID) }
+                }
+                return ok
+            }
+            if self === phone && !remote.offline && !phone.bluetoothReady(for: targetIDs) {
+                guard !remote.busy, !remote.draining else { return false }
+                running = true
+                defer { running = false }
+                if action == .toggle || remote.desktop == nil { await remote.pollPC(refresh: true) }
+                guard !stopping, !Task.isCancelled, phone.matched, remote.desktopHost == host,
+                      targetIDs.isSubset(of: Set(remote.bulbs.map(\.id))), !remote.offline else {
+                    stopping = false
+                    report("Couldn’t confirm the computer connection. Refresh and try again.")
+                    return false
+                }
+                let ok = await remote.runDesktop(action, selected: remote.bulbs.filter { targetIDs.contains($0.id) },
+                    plan: plan, looks: looks, changes: changes, scene: scene, sceneKey: sceneKey, capture: false)
+                stopping = false
+                message = remote.message
+                confirmedCount = remote.confirmedCount
+                activeScene = remote.activeScene
+                if !ok { edits = EditQueue() }
+                return ok
+            }
+        }
         activeScene = nil
         if throughPC {
             return await runDesktop(action, selected: selected, plan: plan, looks: looks,
@@ -132,6 +178,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
                     }
                     let worker = self.workers[bulb.id] ?? HueController()
                     self.workers[bulb.id] = worker
+                    worker.connectionOwner = self
                     // Install the job atomically with adoption of a speculative connection.
                     worker.foreground = self.foreground
                     worker.batch = groupWrite
@@ -230,12 +277,29 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     private var desired: Bool?
     private var retried = false
 
+    // A saved pairing, a scan result and yesterday's power reading are not live links.
+    private func reusable(_ id: UUID) -> Bool {
+        central?.state == .poweredOn && device?.identifier == id && device?.state == .connected &&
+            cachedPower != nil && DispatchTime.now() < reuseUntil
+    }
+
+    func bluetoothReady(for ids: Set<UUID>? = nil) -> Bool {
+        let targets = ids ?? Set(bulbs.map(\.id))
+        return RouteChoice.ready(targets) { workers[$0]?.reusable($0) == true }
+    }
+
+    var matched: Bool { LampLinks.saved.complete(for: bulbs.map(\.id)) }
+
     // Discovery only. Never read protected values or change a lamp on activation.
-    func setForeground(_ active: Bool) {
+    func setForeground(_ active: Bool, keepReady: Bool = false) {
         foreground = active
         for worker in workers.values {
             worker.foreground = active
             if !active && worker.pendingResult == nil {
+                if keepReady, worker.stage == .idle, let id = worker.device?.identifier, worker.reusable(id) {
+                    worker.retainConnection()
+                    continue
+                }
                 worker.preparing = false
                 worker.releaseConnection()
                 worker.stage = .idle
@@ -249,6 +313,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         for bulb in bulbs where bulb.network == nil && (id == "all" || id == bulb.id.uuidString) {
             let worker = workers[bulb.id] ?? HueController()
             workers[bulb.id] = worker
+            worker.connectionOwner = self
             guard !worker.busy, worker.device == nil else { continue }
             worker.foreground = true
             worker.preparing = true
@@ -337,8 +402,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         if let item {
             Diagnostics.log("BLE selected \(item.id.uuidString.suffix(4)), requested \(power.map { $0 ? "on" : "off" } ?? "read")")
         }
-        if let item, let device, device.identifier == item.id, device.state == .connected,
-           let power = cachedPower, central?.state == .poweredOn, DispatchTime.now() < reuseUntil {
+        if let item, let device, reusable(item.id), let power = cachedPower {
             idleTimer?.cancel()
             Diagnostics.log("BLE reusing connection \(item.id.uuidString.suffix(4))")
             if request == nil, let desired { prepareWrite(device, power, desired) }
@@ -382,6 +446,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     }
 
     private func releaseConnection() {
+        if cachedPower != nil { connectionOwner?.objectWillChange.send() }
         deadline?.cancel()
         idleTimer?.cancel()
         idleTimer = nil
@@ -437,6 +502,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     }
 
     private func retainConnection() {
+        connectionOwner?.objectWillChange.send()
         deadline?.cancel()
         idleTimer?.cancel()
         let expiry = DispatchWorkItem { [weak self] in
@@ -1039,14 +1105,16 @@ extension HueController {
 
     // Decide whether to fall back using a read before the action. Once a write
     // starts, uncertainty about its reply must never cause a second write.
-    @MainActor static func forAction(refresh: Bool = false) async throws -> HueController {
+    @MainActor static func forAction(refresh: Bool = false, pcOnly: Bool = false,
+                                     targets: (([Bulb]) -> Set<UUID>)? = nil) async throws -> HueController {
         let phone = shared, remote = pc
         guard !phone.busy, !remote.busy, !phone.draining, !remote.draining else {
             throw SwitchFailure(errorDescription: "Lights are busy. Try again.")
         }
         let host = UserDefaults.standard.string(forKey: "desktopAddress") ?? ""
         let choice = RouteChoice.saved
-        guard choice.usesPC(host: host, offline: false, linked: false) else {
+        let ready = !pcOnly && phone.bluetoothReady(for: targets?(phone.bulbs))
+        guard choice.usesPC(host: host, offline: false, linked: phone.matched, bluetoothReady: ready) else {
             remote.publishActions()
             return phone
         }
@@ -1082,7 +1150,7 @@ extension HueController {
         remote.activeScene = nil
         remote.publishActions()
         let linked = LampLinks.saved.complete(for: phone.bulbs.map(\.id))
-        guard !choice.usesPC(host: host, offline: true, linked: linked) else {
+        guard !pcOnly, !choice.usesPC(host: host, offline: true, linked: linked) else {
             WidgetStatus.update(failed: true)
             throw SwitchFailure(errorDescription: "PC unavailable. Check sharing and your connection in Glowharp.")
         }

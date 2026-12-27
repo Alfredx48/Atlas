@@ -142,7 +142,12 @@ struct RunTileIntent: AppIntent {
                 throw SwitchFailure(errorDescription: "This custom layout requires Pro. Use the free On and Off buttons instead.")
             }
         }
-        let hue = try await HueController.forAction(refresh: actionID == "toggle" || actionID.hasPrefix("toggle|"))
+        let parts = actionID.split(separator: "|", maxSplits: 1)
+        let target = parts.count == 2 ? String(parts[1]) : "all"
+        let hue = try await HueController.forAction(refresh: actionID == "toggle" || actionID.hasPrefix("toggle|"),
+                                                    pcOnly: actionID.hasPrefix("pc:")) { bulbs in
+            Set(bulbs.filter { $0.belongs(to: scopeID) && $0.belongs(to: target) }.map(\.id))
+        }
         guard !hue.busy else { throw SwitchFailure(errorDescription: "Lights are busy. Try again.") }
         if actionID.hasPrefix("level:") {
             let settings = BrightnessAction.settings(actionID, scope: scopeID, bulbs: hue.bulbs)

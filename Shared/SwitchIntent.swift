@@ -44,7 +44,9 @@ private func applyPower(_ action: PowerAction, target: LightTarget?) async throw
     let state = UIApplication.shared.applicationState
     let mode = state == .background ? "background" : (state == .active ? "active" : "inactive")
     Diagnostics.log("Intent started in app, \(mode), \(action.rawValue) \(id.suffix(4))")
-    let hue = try await HueController.forAction(refresh: action == .toggle)
+    let hue = try await HueController.forAction(refresh: action == .toggle) { bulbs in
+        Set(bulbs.filter { id == "all" || $0.id.uuidString == id }.map(\.id))
+    }
     guard !hue.busy else { throw SwitchFailure(errorDescription: "Another light operation is in progress.") }
     let confirmed = await hue.run(action, id: id)
     Diagnostics.log("Intent finished, confirmed=\(confirmed)")
@@ -196,7 +198,7 @@ struct RecallSceneIntent: AppIntent {
         WidgetStatus.update(failed: true)
         return .result()
         #else
-        let hue = try await HueController.forAction()
+        let hue = try await HueController.forAction(pcOnly: scene.id.hasPrefix("pc:"))
         if scene.id.hasPrefix("pc:") {
             guard hue.throughPC, await hue.applySavedPC(String(scene.id.dropFirst(3))) else {
                 throw SwitchFailure(errorDescription: "Windows could not confirm this scene.")

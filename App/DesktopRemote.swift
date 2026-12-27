@@ -16,6 +16,7 @@ struct UnifiedHome: View {
     private var connection: String {
         if !usingPC {
             if choice == .automatic && !host.isEmpty && pc.offline { return "Automatic · PC offline · Phone" }
+            if choice == .automatic && !host.isEmpty { return "Automatic · Bluetooth" }
             return phone.bulbs.contains { $0.network != nil } ? "Phone" : "Phone · Bluetooth"
         }
         if pc.offline { return "PC offline" }
@@ -39,11 +40,18 @@ struct UnifiedHome: View {
         .onChange(of: phase, initial: true) { _, next in
             if !initialized {
                 if !host.isEmpty && pc.desktopHost != host { pc.configurePC(host) }
-                usingPC = !host.isEmpty && choice != .phone
+                usingPC = wantsPC
                 initialized = true
                 pc.publishActions()
             }
-            if next != .inactive { phone.setForeground(next == .active && !usingPC) }
+            if next != .inactive {
+                phone.setForeground(next == .active && preparePhone, keepReady: next == .background && choice == .automatic)
+            }
+        }
+        // Worker connect, disconnect and expiry events invalidate the observed
+        // controller. Wait for an idle dashboard before changing its identity.
+        .onChange(of: phase == .active && dashboardVisible && !settings && idle && wantsPC != usingPC) { _, needed in
+            if needed { selectRoute(manual: false) }
         }
         .task(id: "\(phase)-\(host)-\(choice.rawValue)-\(settings)") {
             guard phase == .active, !host.isEmpty, !settings, choice != .phone else { return }
@@ -55,6 +63,7 @@ struct UnifiedHome: View {
                     catch { return }
                     continue
                 }
+                if choice == .automatic && phone.matched && usingPC { phone.setForeground(true) }
                 await pc.pollPC(refresh: first && usingPC)
                 guard !Task.isCancelled else { return }
                 first = false
@@ -63,6 +72,15 @@ struct UnifiedHome: View {
                 catch { return }
             }
         }
+    }
+
+    private var preparePhone: Bool {
+        host.isEmpty || choice == .phone || (choice == .automatic && (phone.matched || !usingPC))
+    }
+
+    private var wantsPC: Bool {
+        choice.usesPC(host: host, offline: pc.offline, linked: phone.matched,
+                      bluetoothReady: phone.bluetoothReady())
     }
 
     private func switchToPC() {
@@ -74,12 +92,11 @@ struct UnifiedHome: View {
 
     private func selectRoute(manual: Bool) {
         guard idle, manual || (dashboardVisible && !settings) else { return }
-        let linked = LampLinks.saved.complete(for: phone.bulbs.map(\.id))
-        let next = choice.usesPC(host: host, offline: pc.offline, linked: linked)
+        let next = wantsPC
         pc.publishActions()
-        guard next != usingPC else { return }
+        let changed = next != usingPC
         usingPC = next
-        phone.setForeground(phase == .active && !next)
+        if changed || manual { phone.setForeground(phase == .active && preparePhone) }
 
     }
 }
@@ -109,11 +126,11 @@ private struct ConnectionSettings: View {
                         Label(host, systemImage: "desktopcomputer")
                         Button("Check PC connection") { check() }
                         if choice == .phone {
-                            Text("Phone stays on direct control. Choose Automatic to use your PC whenever it’s available.")
+                            Text("Phone stays on direct control. Automatic can use a paired computer when Bluetooth is unavailable.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                     } footer: {
-                        Text("Automatic uses the PC when available. Match every light below to allow direct phone control if the PC goes offline. Phone uses your local bulbs and network lights.")
+                        Text("Match every light below. Automatic prefers connected Bluetooth lights and uses your PC or Raspberry Pi when the connection is unavailable.")
                     }
                     if let snapshot = pc.desktop, !phone.bulbs.isEmpty {
                         Section {
@@ -172,8 +189,8 @@ private struct ConnectionSettings: View {
                 .textInputAutocapitalization(.characters).autocorrectionDisabled()
             Button("Connect") { check() }
                 .disabled(!(tailscale ? NetworkLight.tailscaleAddress(address) : NetworkLight.privateAddress(address)) || DesktopClient.key(code) == nil)
-        } header: { Text("Connect to Windows") } footer: {
-            Text("Open Phone remote on Windows and select the same network. Enter the address and code shown there. For remote access connect both devices to Tailscale.")
+        } header: { Text("Connect to PC or Raspberry Pi") } footer: {
+            Text("Use Phone remote on Windows or the phone sharing code on your Raspberry Pi. Enter the address and code for one computer.")
         }
     }
 

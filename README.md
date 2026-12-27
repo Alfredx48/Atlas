@@ -30,6 +30,16 @@ GitHub cannot show existing secret values. Use the originals from secure storage
 
 Push to main or use [Actions → iPhone → Run workflow](https://github.com/Alfredx48/LightSwitch/actions/workflows/ios.yml) on main. XcodeGen and Xcode 26.6 run on macOS. Fastlane takes the latest TestFlight number plus one and requests internal-only export. It can create matching profiles for these two IDs. Never force profile renewal. Check both the Actions result and Apple processing. Install from TestFlight and repeat before 90 days elapse.
 
+## One dashboard for both connections
+
+Tap the connection label under **Glowharp**. Choose **Phone** for direct control or **PC** for Windows. If the phone has no PC readings yet, tap **Check PC connection**. Under **Match PC lights to phone lights**, select the same physical bulb for each entry. Match lights before saving custom scenes so both connections can use the same names, rooms, favorites and scene assignments. A scene that needs an unavailable light stays hidden until its lights are available again.
+
+**Automatic** prefers live Bluetooth connections to the selected lamps. Match every lamp first so both routes address the same lights. If any target lacks a ready connection, Glowharp sends the entire operation to the configured computer. If that computer fails the initial connection check, matched lights can still use direct phone control. Glowharp never replays a write over the other route. Windows-only scenes always require Windows.
+
+You can pair one fallback computer at a time. For a Raspberry Pi running Glowharp Linux, run `./run phone-code` in an interactive terminal and restart its bridge. Choose **Home network** and pair using the Pi's LAN address and private code. The Apple Home widget always uses the HomeKit bridge.
+
+Scenes saved on Windows remain available through the PC. Widgets, Shortcuts and Siri follow the same connection setting. Open Glowharp once after updating to refresh the widget choices. Unlock the iPhone for PC commands. Windows scenes can target all lights or a single lamp. For a room, use a built-in or phone-saved scene instead.
+
 ## Pair and use
 
 Keep wall power on, close Hue and stand near the bulbs. Tap **Scan for bulbs**, allow Bluetooth and choose a device. Tap **Pair** if iOS asks. Use **Off** and **On** to identify it, then **… → Rename**. Repeat for other bulbs. **Remove** only clears the local record.
@@ -47,7 +57,7 @@ Bluetooth protocol references include [HueBLE](https://github.com/flip-dots/HueB
 
 ## Group timing
 
-Group commands prepare connections in parallel and send writes together when ready. The first ready bulb waits up to 1.5 seconds for stragglers. Late bulbs switch separately. Opening the app prepares saved bulbs in parallel without changing their state. Foreground connections expire after 60 idle seconds. Backgrounding releases idle connections. A cold widget launch still needs Bluetooth setup. The debug log measures how long the app takes to send the writes, not when the lamps physically change.
+Group commands prepare connections in parallel and send writes together when ready. The first ready bulb waits up to 1.5 seconds for stragglers. Late bulbs switch separately. Opening the app prepares saved bulbs in parallel without changing their state. Foreground connections expire after 60 idle seconds. In Automatic mode, ready links stay eligible for up to 20 seconds after backgrounding. A cold widget launch uses the configured computer if no Bluetooth links are ready. The debug log measures how long the app takes to send the writes, not when the lamps physically change.
 
 ## Color and brightness
 
