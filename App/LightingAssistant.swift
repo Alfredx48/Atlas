@@ -12,6 +12,7 @@ struct LightingAssistant: View {
     @State private var target = ""
     @State private var lights: [DesktopState.Lamp] = []
     @State private var draft: LightScene?
+    @State private var pcProposal: AssistantProposal?
     @State private var name = ""
     @State private var message = ""
     @State private var working = false
@@ -95,7 +96,8 @@ struct LightingAssistant: View {
     private func review(_ plan: LightScene) -> some View {
         Section("Review changes") {
             ForEach(selected) { light in
-                let lamp = plan.lamps.first { $0.id == LampLinks.saved.identity(light.id) }
+                let id = pcProposal == nil ? LampLinks.saved.identity(light.id) : LampLinks.standalone(light.id)
+                let lamp = plan.lamps.first { $0.id == id }
                 HStack {
                     Circle().fill(lamp?.tone?.color ?? Color.secondary).frame(width: 18, height: 18)
                     Text(light.name)
@@ -103,10 +105,25 @@ struct LightingAssistant: View {
                     Text(description(lamp)).foregroundStyle(.secondary)
                 }
             }
-            Button("Apply changes") {
+            if pcProposal != nil {
+                Text("Some lights aren’t matched on this phone. Apply this preview through your PC or match lights in Connection to save a phone scene.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            Button(pcProposal == nil ? "Apply changes" : "Apply via PC") {
                 applying = true
                 Task {
                     defer { applying = false }
+                    if let proposal = pcProposal {
+                        let pc = HueController.pc
+                        guard !pc.busy, !pc.draining, pc.desktopHost == host, !hue.busy, !hue.draining else {
+                            message = "PC changed or busy. Try another preview."
+                            return
+                        }
+                        let request = DesktopRequest(action: "apply", changes: proposal.changes)
+                        let ok = await pc.performPC(request, count: proposal.changes.count)
+                        message = ok ? "Changes confirmed by PC." : pc.message
+                        return
+                    }
                     guard plan.available(on: hue.bulbs), !hue.busy, !hue.draining else {
                         message = "Lights changed or busy. Try another preview."
                         return
@@ -115,9 +132,11 @@ struct LightingAssistant: View {
                     else { message = hue.message.isEmpty ? "Refresh your lights before trying again." : hue.message }
                 }
             }.disabled(hue.busy)
-            TextField("Scene name", text: $name)
-            Button("Save as scene on iPhone") { save(plan) }
-                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || scenes.contains { $0.id == plan.id })
+            if pcProposal == nil {
+                TextField("Scene name", text: $name)
+                Button("Save as scene on iPhone") { save(plan) }
+                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || scenes.contains { $0.id == plan.id })
+            }
         }.disabled(applying)
     }
 
@@ -130,7 +149,7 @@ struct LightingAssistant: View {
         return parts.joined(separator: " · ")
     }
 
-    private func reset() { draft = nil; message = "" }
+    private func reset() { draft = nil; pcProposal = nil; message = "" }
 
     private func send(_ request: DesktopRequest) async throws -> DesktopState {
         guard let key = DesktopClient.savedKey() else { throw LinkError.auth }
@@ -165,9 +184,12 @@ struct LightingAssistant: View {
                 return
             }
             do {
-                draft = try proposal.scene(targets: query.targets, bulbs: hue.bulbs, links: .saved)
+                let reviewed = try proposal.review(targets: query.targets, bulbs: hue.bulbs, links: .saved,
+                                                   desktop: response.lamps)
+                pcProposal = reviewed.viaPC ? proposal : nil
+                draft = reviewed.plan
                 name = proposal.title
-            } catch { message = "Couldn’t match the preview. Match lights in Connection or switch to PC mode." }
+            } catch { message = "The preview contained invalid lights or settings. Try another preview." }
         } catch { message = "Preview unavailable. Check your connection and Ollama on Windows." }
     }
 

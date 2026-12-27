@@ -70,6 +70,16 @@ func testSceneMatch() {
         let bad = AssistantProposal(title: "Invalid", changes: [first: invalid])
         precondition((try? bad.scene(targets: [first], bulbs: lamps, links: mapping)) == nil)
     }
+    let pcLights = [first, second].map {
+        DesktopState.Lamp(id: $0, name: "Desk", on: true, level: 50, failed: false, tone: nil, seen: nil)
+    }
+    let fallback = try! preview.review(targets: [first,second], bulbs: lamps, links: links, desktop: pcLights)
+    precondition(fallback.viaPC && fallback.plan.lamps.map(\.id) == [first,second].compactMap(LampLinks.standalone))
+    let matched = try! preview.review(targets: [first,second], bulbs: lamps, links: mapping, desktop: pcLights)
+    precondition(!matched.viaPC && matched.plan.lamps.map(\.id) == [b,a])
+    precondition((try? preview.review(targets: [first,second], bulbs: [], links: links, desktop: [pcLights[0]])) == nil)
+    let invalidPC = AssistantProposal(title: "Bad", changes: [first: .init(power: true, level: 101)])
+    precondition((try? invalidPC.review(targets: [first], bulbs: [], links: links, desktop: pcLights)) == nil)
     print("Assistant preview checks passed")
     let dim = BrightnessAction.settings("level:1", scope: "room:Bedroom", bulbs: lamps)
     precondition(dim.count == 1 && dim[a]?.brightness == 1)
