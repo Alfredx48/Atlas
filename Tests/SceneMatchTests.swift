@@ -114,6 +114,15 @@ func testSceneMatch() {
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
     let routes = ControllerRoutes(defaults: defaults)
+    let newIP = String(homeIP.dropLast()) + "2"
+    defaults.set([vpn,homeIP,homeIP,newIP],forKey:"nearbyDesktop")
+    defaults.set([newIP],forKey:"nearbyCore")
+    precondition(DesktopClient.localCandidates(defaults:defaults,core:false,cached:homeIP) == [homeIP])
+    defaults.set(Date().timeIntervalSince1970,forKey:"nearbyUpdated")
+    precondition(DesktopClient.localCandidates(defaults:defaults,core:false,cached:homeIP) == [homeIP,newIP])
+    precondition(DesktopClient.localCandidates(defaults:defaults,core:true,cached:nil) == [newIP])
+    defaults.set(Date().timeIntervalSince1970-91,forKey:"nearbyUpdated")
+    precondition(DesktopClient.localCandidates(defaults:defaults,core:true,cached:nil).isEmpty)
     defaults.set("legacy", forKey: "desktopAddress")
     precondition(routes.account("legacy") == "remote" && routes.account("other") == nil)
     routes.preserveLegacy()

@@ -35,3 +35,8 @@ if __name__=="__main__":
         sharedHome=address;""").replace("var ip=sharedHome;", "var ip=TrustedAddress(sharedHome);").replace("homePhone.Dispose();","StopNearby(); homePhone.Dispose();").replace("homePhone?.Dispose();","StopNearby(); homePhone?.Dispose();").replace("            MaintainHome();","            MaintainHome();\n            if(homePhone!=null) StartNearby(homePhone.Endpoint.Address);")
         if "TrustedAddress(sharedHome)" not in code or "StartNearby(" not in code: raise ValueError("Unexpected home sharing code")
         remote.write_text(code)
+    insert(bridge/"phone.js",'          if (data.action==="refresh") {', '''          if (data.action==="list") {
+            const tunnel=os.networkInterfaces().tailscale0?.find(i=>i.family==="IPv4");
+            if(tunnel) state.tunnelAddress=tunnel.address;
+          }
+''')

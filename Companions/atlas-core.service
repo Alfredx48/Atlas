@@ -1,0 +1,9 @@
+<?xml version="1.0" standalone="no"?>
+<!DOCTYPE service-group SYSTEM "avahi-service.dtd">
+<service-group>
+  <name replace-wildcards="yes">Atlas Core on %h</name>
+  <service protocol="ipv4">
+    <type>_atlas-core._tcp</type>
+    <port>43821</port>
+  </service>
+</service-group>

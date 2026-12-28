@@ -134,6 +134,7 @@ private struct ConnectionSettings: View {
     var body: some View {
         NavigationStack {
             Form {
+                if !error.isEmpty { Text(error).foregroundStyle(Color.amber) }
                 if !approval.isEmpty {
                     Section("Approve on your PC") {
                         Text(approval).font(.title.monospaced().bold()).textSelection(.enabled)
@@ -153,9 +154,11 @@ private struct ConnectionSettings: View {
                                     error = "Enter your private Atlas Core code below."
                                 } else { invite(device.address) }
                             } label: {
-                                Label(device.core ? "Pair Atlas Core" : "Pair Atlas Desktop",
-                                      systemImage:device.core ? "server.rack" : "desktopcomputer")
-                                Text(device.address).font(.caption).foregroundStyle(.secondary)
+                                VStack(alignment:.leading,spacing:6) {
+                                    Label(device.core ? "Pair Atlas Core" : "Pair Atlas Desktop",
+                                          systemImage:device.core ? "server.rack" : "desktopcomputer")
+                                    Text(device.address).font(.caption).foregroundStyle(.secondary)
+                                }.frame(minHeight:48)
                             }.disabled(working)
                         }
                         if available.isEmpty {
@@ -191,7 +194,7 @@ private struct ConnectionSettings: View {
                                 .onChange(of: homeIP) { _, address in
                                     UserDefaults.standard.set(address, forKey: DesktopClient.routes.homeKey(host))
                                 }
-                            Text(homeIP.isEmpty ? "Enter this controller’s local IP or check once over Tailscale." :
+                            Text(homeIP.isEmpty ? "Atlas looks for this controller automatically. Enter a Wi-Fi address only if needed." :
                                  (NetworkLight.privateAddress(homeIP) ? "Uses home Wi-Fi first, then Tailscale." : "Enter a private IPv4 address."))
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
@@ -245,8 +248,7 @@ private struct ConnectionSettings: View {
                     } footer: { Text("Widgets and Siri use this connection too. Unlock your iPhone for remote control.") }
                 }
                 }
-                if !error.isEmpty { Text(error).foregroundStyle(Color.amber) }
-                if working { ProgressView("Contacting controller…") }
+                if working && approval.isEmpty { ProgressView("Contacting controller…") }
             }
             .onAppear { loadHomeIP() }
             .onChange(of: choice) { _, route in
@@ -254,7 +256,7 @@ private struct ConnectionSettings: View {
             }
             .scrollContentBackground(.hidden).background(Color.midnight)
             .navigationTitle("Connection")
-            .toolbar { Button("Done") { dismiss() } }
+            .toolbar { Button("Done") { dismiss() }.disabled(working) }
             .disabled(working && approval.isEmpty)
             .onDisappear { invitation?.cancel() }
             .interactiveDismissDisabled(working)

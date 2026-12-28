@@ -16,3 +16,11 @@ Run `python3 Companions/prepare.py WINDOWS_SOURCE_DIRECTORY CORE_BRIDGE_DIRECTOR
 Compile StationTests.cs and Station.cs together in a separate .NET 10 console project with implicit usings enabled. Tests pass a simulated executor. Run `node --test Companions/wake.test.js` for a packet test without network traffic. Do not run StationTests.cs as part of the Windows app.
 
 Windows execution policy still applies. If the local policy blocks a script, use an approved signed script. Atlas reports early failures, and a queued or launched action does not guarantee completion. Confirm the resulting PC state from the phone.
+
+## Nearby controllers
+
+On Windows enable phone sharing and choose the home Wi-Fi address. The desktop follows DHCP on that adapter, Windows network profile and IPv4 /24. Changing networks requires choosing a new trusted address. Restrict inbound TCP 43821 and 43822 to the desktop executable, trusted adapter and home subnet. Keep Tailscale connected for remote use.
+
+In Atlas open More → Connection and choose Pair Atlas Desktop. Compare the number on both screens and approve on Windows only if they match. Deny unexpected requests. Approval grants the existing controller permissions. Stop sharing to revoke all phones. To enroll another controller manually, use its own private code. Bonjour supplies candidate addresses. The app verifies a paired controller with a read before sending a local command.
+
+For a Core installation with wired eth0, Avahi, systemd and NetworkManager, the Avahi service definition advertises the phone listener. Install the core-lan executable as the service entry point from the existing Core working directory. Install core-network-change as a root-owned NetworkManager dispatcher hook. It restarts an active bridge only when the wired lease changes. Keep the existing LAN firewall restrictions. The Tailscale address is returned inside the authenticated list reply.

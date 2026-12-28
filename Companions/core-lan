@@ -1,0 +1,6 @@
+#!/bin/sh
+# Run as the existing Atlas service user. Follow IPv4 leases on the home interface.
+set -eu
+address=$(/usr/sbin/ip -o -4 addr show dev eth0 scope global | awk 'NR==1 {split($4,a,"/");print a[1]}')
+test -n "$address"
+exec ./target/release/atlas-core "$address"

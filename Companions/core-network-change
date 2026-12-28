@@ -1,0 +1,12 @@
+#!/bin/sh
+# NetworkManager dispatcher. Renewing the same lease should not restart Apple Home.
+set -eu
+[ "$1" = eth0 ] || exit 0
+case "$2" in up|dhcp4-change) ;; *) exit 0 ;; esac
+pid=$(systemctl show -p MainPID --value atlas-core.service)
+[ "$pid" -gt 0 ] || exit 0
+address=$(/usr/sbin/ip -o -4 addr show dev eth0 scope global | awk 'NR==1 {split($4,a,"/");print a[1]}')
+[ -n "$address" ] || exit 0
+if ! tr '\000' '\n' <"/proc/$pid/cmdline" | grep -Fxq "$address"; then
+    systemctl --no-block try-restart atlas-core.service
+fi

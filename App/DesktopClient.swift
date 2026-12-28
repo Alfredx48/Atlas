@@ -136,6 +136,16 @@ enum DesktopClient {
         }
     }
 
+    static func localCandidates(defaults:UserDefaults,core:Bool,cached:String?) -> [String] {
+        let age = Date().timeIntervalSince1970 - defaults.double(forKey:"nearbyUpdated")
+        let nearby = (0..<90).contains(age) ? defaults.stringArray(forKey:core ? "nearbyCore" : "nearbyDesktop") ?? [] : []
+        var candidates = [String]()
+        for ip in [cached].compactMap({ $0 }) + nearby where NetworkLight.privateAddress(ip) {
+            if !candidates.contains(ip) { candidates.append(ip) }
+        }
+        return Array(candidates.prefix(3))
+    }
+
     private static func transmit(_ request: DesktopRequest, host: String, key: Data) async throws -> DesktopState {
         guard NetworkLight.privateAddress(host) || NetworkLight.tailscaleAddress(host), key.count == 16 else { throw LinkError.address }
         let defaults = UserDefaults.standard
@@ -143,14 +153,7 @@ enum DesktopClient {
         // before sending anything else. Never retry a write after transmission.
         if routes.hosts.contains(host) {
             let core = host == routes.core
-            let cached = defaults.string(forKey:routes.homeKey(host))
-            let age = Date().timeIntervalSince1970 - defaults.double(forKey:"nearbyUpdated")
-            let nearby = (0..<90).contains(age) ? defaults.stringArray(forKey:core ? "nearbyCore" : "nearbyDesktop") ?? [] : []
-            var candidates = [String]()
-            for ip in [cached].compactMap({ $0 }) + nearby where NetworkLight.privateAddress(ip) {
-                if !candidates.contains(ip) { candidates.append(ip) }
-            }
-            for local in candidates.prefix(3) {
+            for local in localCandidates(defaults:defaults,core:core,cached:defaults.string(forKey:routes.homeKey(host))) {
                 try Task.checkCancellation()
                 guard let snapshot = try? await exchange(DesktopRequest(action:"list"),host:local,key:key,alternate:true,home:true),
                       snapshot.homeAddress == local, snapshot.isCore == core else { continue }

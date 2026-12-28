@@ -120,10 +120,15 @@ struct DesktopInvitation {
                     c.resume(returning:data)
                 }
             }
-            guard let plain = SecKeyCreateDecryptedData(secret,.rsaEncryptionOAEPSHA256,box as CFData,nil) as Data?,
-                  plain.count == 20 else { throw LinkError.auth }
-            let tunnel = plain.suffix(4).map { String($0) }.joined(separator:".")
-            return (Data(plain.prefix(16)),NetworkLight.tailscaleAddress(tunnel) ? tunnel : nil)
+            try Task.checkCancellation()
+            return try unpack(box)
         } onCancel: { connection.cancel() }
+    }
+
+    func unpack(_ box:Data) throws -> (Data,String?) {
+        guard let plain = SecKeyCreateDecryptedData(secret,.rsaEncryptionOAEPSHA256,box as CFData,nil) as Data?,
+              plain.count == 20 else { throw LinkError.auth }
+        let tunnel = plain.suffix(4).map { String($0) }.joined(separator:".")
+        return (Data(plain.prefix(16)),NetworkLight.tailscaleAddress(tunnel) ? tunnel : nil)
     }
 }
