@@ -10,6 +10,7 @@ def insert(path, anchor, text):
 if __name__=="__main__":
     windows,bridge=map(Path,sys.argv[1:])
     shutil.copy(here/"Station.cs",windows)
+    shutil.copy(here/"StationMonitor.cs",windows)
     shutil.copy(here/"wake.js",bridge)
     insert(windows/"PhoneRemote.cs",'        if (request.Action=="list")', '''        if (request.Action=="station") return State(Station.Run(request.Scene,request.Target));
 ''')

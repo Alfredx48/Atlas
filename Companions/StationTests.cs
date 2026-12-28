@@ -18,3 +18,15 @@ if(!Station.Approved(scripts,"Check",out _) || Station.Approved(scripts,null,out
    || Station.Approved(scripts,"unknown",out _) || Station.Approved(scripts,"Network",out _)
    || Station.Local(@"\\?\C:\test.exe",".exe") || Station.Local("test.exe",".exe")
    || !Station.Local(@"C:\Programs\T3 Code.exe",".exe")) throw new Exception("Invalid allowlist");
+calls.Clear();
+foreach(var t in new[]{"shutdown:10","confirm-shutdown:0","confirm-sleep:1441","confirm-restart:20","confirm-sleep:5:2",null})
+    Station.Run("schedule",t,Fake);
+if(calls.Count!=0) throw new Exception("Unconfirmed timer");
+Station.Run("schedule","confirm-sleep:5",Fake);
+if(calls.Single()!="schedule") throw new Exception("Timer");
+var timer=new PowerTimer();
+var plan=new PowerTimer.Plan("sleep",100);
+if(!timer.Set(plan)||timer.Set(plan)||timer.Cancel("99")||timer.Due(plan,99)||!timer.Cancel("100")||timer.Due(plan,100)) throw new Exception("Cancellation");
+if(!timer.Set(plan)||timer.Due(plan,150)||timer.Pending!=null) throw new Exception("Stale timer");
+if(!timer.Set(plan)||!timer.Due(plan,101)||timer.Due(plan,102)) throw new Exception("Timer must fire once");
+Console.WriteLine("Timer tests passed");

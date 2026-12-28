@@ -29,14 +29,62 @@ internal static class Station
             .ToDictionary(p=>p.Key,p=>p.Value);
     }
 
+    static readonly PowerTimer timer = new();
+    static readonly object gate = new();
+    static string? running, lastResult;
+    static bool Coding() {
+        try {
+            string file = File.ReadAllText(Path.Combine(Folder,"coding.txt")).Trim();
+            foreach(var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(file))) {
+                using(process) {
+                    if(string.Equals(process.MainModule?.FileName,file,StringComparison.OrdinalIgnoreCase)) return true;
+                }
+            }
+        } catch(Exception) {}
+        return false;
+    }
+    static string LaunchScript(ProcessStartInfo info,string title) {
+        lock(gate) {
+            if(running != null) return "Another script is running.";
+            running = title;
+            lastResult = null;
+            _ = Task.Run(async () => {
+                bool success = false;
+                try {
+                    using var process = Process.Start(info);
+                    if(process != null) {
+                        await process.WaitForExitAsync();
+                        success = process.ExitCode == 0;
+                    }
+                } catch(Exception) {}
+                finally {
+                    lock(gate) {
+                        running = null;
+                        lastResult = title + (success ? " completed." : " failed. Check the script on Windows.");
+                    }
+                }
+            });
+            return title + " started.";
+        }
+    }
     public static string Run(string? name,string? target,Func<string,string?,string>? simulated=null)
     {
-        if(name is not ("status" or "lock" or "sleep" or "restart" or "shutdown" or "coding" or "script"))
+        if(name is not ("status" or "lock" or "sleep" or "restart" or "shutdown" or "coding" or "script" or "schedule" or "cancelTimer"))
             return "Unknown PC action.";
         if(name is ("sleep" or "restart" or "shutdown") && target!="confirm-"+name) return "Confirmation required.";
         try {
+            if(name=="schedule" && !PowerTimer.Parse(target,out _,out _)) return "Confirmed sleep or shutdown and 1–1440 minutes required.";
             if(simulated!=null) return simulated(name,target);
-            if(name=="status") return JsonSerializer.Serialize(new {uptime=Environment.TickCount64/60000,scripts=Scripts().Keys});
+            if(name=="status") {
+                lock(gate) return JsonSerializer.Serialize(new {uptime=Environment.TickCount64/60000,scripts=Scripts().Keys,
+                    metrics=StationMonitor.Sample(),coding=Coding(),timer=timer.Pending,running,lastResult});
+            }
+            if(name=="schedule") {
+                PowerTimer.Parse(target,out var confirmed,out var minutes);
+                return timer.Schedule(confirmed[8..],minutes,action=>Run(action,"confirm-"+action));
+            }
+            if(name=="cancelTimer") return timer.Cancel(target)?"Timer canceled.":"Timer changed or already finished.";
+            if(name is "shutdown" or "sleep" or "restart" && timer.Pending != null) return "Cancel the existing timer first.";
             if(name=="lock") return LockWorkStation()?"Lock requested.":"Could not lock.";
             if(name=="sleep") {
                 _ = Task.Run(async () => { await Task.Delay(1500); SetSuspendState(false,false,false); });
@@ -47,6 +95,7 @@ internal static class Station
                 if(!Approved(Scripts(),target,out var file)) return "Script not approved.";
                 start.FileName=Path.Combine(Environment.SystemDirectory,"WindowsPowerShell","v1.0","powershell.exe");
                 foreach(var arg in new[]{"-NoProfile","-NonInteractive","-File",file}) start.ArgumentList.Add(arg);
+                return LaunchScript(start,target!);
             } else if(name=="coding") {
                 string file=File.ReadAllText(Path.Combine(Folder,"coding.txt")).Trim();
                 if(!Local(file,".exe") || !File.Exists(file) || !file.EndsWith(".exe",StringComparison.OrdinalIgnoreCase))
@@ -65,8 +114,6 @@ internal static class Station
                 return "Power change queued. Check status to verify.";
             }
             using var launched=Process.Start(start);
-            if(name=="script" && launched!=null && launched.WaitForExit(800))
-                return launched.ExitCode==0?"Script completed.":"Script failed. Check Windows execution policy and script permissions.";
             return launched==null?"Launch failed.":"Request sent to Windows.";
         } catch(Exception) {return "Action unavailable. Check Atlas Desktop configuration.";}
     }
