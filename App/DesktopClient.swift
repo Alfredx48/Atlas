@@ -44,6 +44,7 @@ struct DesktopState: Decodable {
     var stepSeconds: Int?
     var syncSettings: SyncSettings?
     var usedHomeWiFi: Bool?
+    var tunnelAddress: String?
     var controllerKind: String?
     var contactedHost: String?
     var isCore: Bool { controllerKind == "atlas-core" }
@@ -140,14 +141,25 @@ enum DesktopClient {
         let defaults = UserDefaults.standard
         // An unfamiliar Wi-Fi network may reuse the PC's IP. Authenticate a read
         // before sending anything else. Never retry a write after transmission.
-        if let local = homeCandidate(host: host, paired: routes.hosts.contains(host) ? host : nil,
-                                     address: defaults.string(forKey: routes.homeKey(host))),
-           let snapshot = try? await exchange(DesktopRequest(action: "list"), host: local, key: key,
-                                              alternate: true, home: true), snapshot.homeAddress == local {
-            try Task.checkCancellation()
-            if request.action == "list" { return authenticated(snapshot, host: host) }
-            do { return authenticated(try await exchange(request, host: local, key: key, alternate: true, home: true), host: host) }
-            catch ConnectionError.noChallenge { /* Still safe to try the VPN. */ }
+        if routes.hosts.contains(host) {
+            let core = host == routes.core
+            let cached = defaults.string(forKey:routes.homeKey(host))
+            let age = Date().timeIntervalSince1970 - defaults.double(forKey:"nearbyUpdated")
+            let nearby = (0..<90).contains(age) ? defaults.stringArray(forKey:core ? "nearbyCore" : "nearbyDesktop") ?? [] : []
+            var candidates = [String]()
+            for ip in [cached].compactMap({ $0 }) + nearby where NetworkLight.privateAddress(ip) {
+                if !candidates.contains(ip) { candidates.append(ip) }
+            }
+            for local in candidates.prefix(3) {
+                try Task.checkCancellation()
+                guard let snapshot = try? await exchange(DesktopRequest(action:"list"),host:local,key:key,alternate:true,home:true),
+                      snapshot.homeAddress == local, snapshot.isCore == core else { continue }
+                try Task.checkCancellation()
+                defaults.set(local,forKey:routes.homeKey(host))
+                if request.action == "list" { return authenticated(snapshot,host:host) }
+                do { return authenticated(try await exchange(request,host:local,key:key,alternate:true,home:true),host:host) }
+                catch ConnectionError.noChallenge { break }
+            }
         }
         try Task.checkCancellation()
         let portKey = "controllerPort.\(host)"

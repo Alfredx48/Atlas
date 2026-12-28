@@ -26,3 +26,12 @@ if __name__=="__main__":
     if "string? ChatText=null" not in updated or 'or "privateChat" ? 130' not in updated:
         raise ValueError("Incompatible phone server")
     server.write_text(updated)
+    shutil.copy(here/"Nearby.cs",windows)
+    remote=windows/"PhoneRemote.cs"
+    code=remote.read_text()
+    if "TrustedAddress(sharedHome)" not in code:
+        code=code.replace("sharedHome=address;", """if(address==null) File.Delete(TrustedFile);
+        else TrustedAddress(address,true);
+        sharedHome=address;""").replace("var ip=sharedHome;", "var ip=TrustedAddress(sharedHome);").replace("homePhone.Dispose();","StopNearby(); homePhone.Dispose();").replace("homePhone?.Dispose();","StopNearby(); homePhone?.Dispose();").replace("            MaintainHome();","            MaintainHome();\n            if(homePhone!=null) StartNearby(homePhone.Endpoint.Address);")
+        if "TrustedAddress(sharedHome)" not in code or "StartNearby(" not in code: raise ValueError("Unexpected home sharing code")
+        remote.write_text(code)

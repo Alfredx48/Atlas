@@ -118,6 +118,12 @@ private struct ConnectionSettings: View {
     @State private var tailscale = true
     @State private var working = false
     @State private var adding = false
+    @ObservedObject private var discovery = NearbyControllers.shared
+    @State private var approval = ""
+    @State private var invitation: Task<Void,Never>?
+    private var available: [NearbyControllers.Candidate] {
+        discovery.found.filter { $0.core ? DesktopClient.coreHost == nil : DesktopClient.desktopHost == nil }
+    }
     @State private var homeIP = ""
     private func loadHomeIP() {
         homeIP = UserDefaults.standard.string(forKey: DesktopClient.routes.homeKey(host)) ?? ""
@@ -128,6 +134,36 @@ private struct ConnectionSettings: View {
     var body: some View {
         NavigationStack {
             Form {
+                if !approval.isEmpty {
+                    Section("Approve on your PC") {
+                        Text(approval).font(.title.monospaced().bold()).textSelection(.enabled)
+                        Text("Only approve if Windows shows this same number. This grants this phone access to PC controls, lights and desktop AI.")
+                        Button("Cancel request",role:.cancel) { invitation?.cancel() }
+                    }.listRowBackground(Color.ink)
+                } else {
+                if DesktopClient.routes.hosts.count < 2 {
+                    Section("Nearby on Wi-Fi") {
+                        ForEach(available) { device in
+                            Button {
+                                if device.core {
+                                    adding = true
+                                    address = device.address
+                                    tailscale = false
+                                    code = ""
+                                    error = "Enter your private Atlas Core code below."
+                                } else { invite(device.address) }
+                            } label: {
+                                Label(device.core ? "Pair Atlas Core" : "Pair Atlas Desktop",
+                                      systemImage:device.core ? "server.rack" : "desktopcomputer")
+                                Text(device.address).font(.caption).foregroundStyle(.secondary)
+                            }.disabled(working)
+                        }
+                        if available.isEmpty {
+                            Text(discovery.unavailable ? "Check Local Network access for Atlas in Settings." : "Looking for controllers on this Wi-Fi network…")
+                            Button("Search again") { discovery.active(true) }
+                        }
+                    }.listRowBackground(Color.ink)
+                }
                 if host.isEmpty || adding {
                     pairing
                     if adding { Button("Cancel pairing") { adding = false; error = ""; code = "" } }
@@ -208,6 +244,7 @@ private struct ConnectionSettings: View {
                             }
                     } footer: { Text("Widgets and Siri use this connection too. Unlock your iPhone for remote control.") }
                 }
+                }
                 if !error.isEmpty { Text(error).foregroundStyle(Color.amber) }
                 if working { ProgressView("Contacting controller…") }
             }
@@ -218,7 +255,8 @@ private struct ConnectionSettings: View {
             .scrollContentBackground(.hidden).background(Color.midnight)
             .navigationTitle("Connection")
             .toolbar { Button("Done") { dismiss() } }
-            .disabled(working)
+            .disabled(working && approval.isEmpty)
+            .onDisappear { invitation?.cancel() }
             .interactiveDismissDisabled(working)
         }
     }
@@ -246,9 +284,36 @@ private struct ConnectionSettings: View {
         error = ""
     }
 
+    private func invite(_ ip:String) {
+        guard !working else { return }
+        working = true
+        error = ""
+        invitation = Task { @MainActor in
+            defer { approval = ""; working = false; invitation = nil }
+            do {
+                let request = try DesktopInvitation()
+                approval = request.number
+                let (key,tunnel) = try await request.request(ip)
+                try Task.checkCancellation()
+                let snapshot = try await DesktopClient.send(DesktopRequest(action:"list"),host:ip,key:key,allowFallback:false)
+                try Task.checkCancellation()
+                guard !snapshot.isCore, snapshot.homeAddress == ip else { throw LinkError.auth }
+                let destination = tunnel ?? ip
+                try DesktopClient.pair(key,host:destination,state:snapshot)
+                choice = .automatic
+                select(DesktopClient.coreHost ?? destination)
+                adding = false
+                code = ""
+                error = "Atlas Desktop connected over Wi-Fi."
+            } catch {
+                self.error = Task.isCancelled ? "Pairing canceled." : "Pairing didn’t finish. Check the desktop prompt or use the manual code."
+            }
+        }
+    }
+
     private func check() {
         let pairingNew = host.isEmpty || adding
-        let destination = pairingNew ? address : host
+        var destination = pairingNew ? address : host
         guard let key = pairingNew ? DesktopClient.key(code) : DesktopClient.savedKey(for: destination) else {
             error = "Unlock your phone or enter the pairing code again."
             return
@@ -259,6 +324,8 @@ private struct ConnectionSettings: View {
             do {
                 let state = try await DesktopClient.send(DesktopRequest(action: "list"), host: destination, key: key, allowFallback: false)
                 if pairingNew {
+                    if let tunnel = state.tunnelAddress, NetworkLight.tailscaleAddress(tunnel),
+                       state.homeAddress == destination { destination = tunnel }
                     guard DesktopClient.routes.canPair(destination, isCore: state.isCore) else {
                         error = "Already paired. Forget the existing controller of this type before replacing it."
                         return

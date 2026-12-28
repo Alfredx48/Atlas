@@ -17,6 +17,7 @@ struct LightSwitchApp: App {
             .environmentObject(conversation)
             .preferredColorScheme(.dark).tint(Color.amber)
             .onChange(of: phase, initial: true) { _, next in
+                if next != .inactive { NearbyControllers.shared.active(next == .active) }
                 if next == .active { Task { await ProStore.shared.refresh() } }
             }
     } }
