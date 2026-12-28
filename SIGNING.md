@@ -2,7 +2,7 @@
 
 Check your password manager for SCI Club, Apple Distribution, .p12 and ASC_KEY_P8_BASE64, including file attachments. Check backups for the original files. An Apple .cer alone lacks the private key. Never revoke or replace anything used by SCI Club.
 
-Use a private computer with clipboard history and sync disabled. From the LightSwitch directory in WSL, run each command separately and paste directly into [GitHub environment secrets](https://github.com/Alfredx48/LightSwitch/settings/environments/32010437787/edit). The helper reads filenames relative to Windows Downloads or accepts absolute Linux paths. Clear the clipboard afterward.
+Use a private computer with clipboard history and sync disabled. From the repository root in WSL, run each command separately and paste directly into [GitHub environment secrets](https://github.com/Alfredx48/Atlas/settings/environments/32010437787/edit). The helper reads filenames relative to Windows Downloads or accepts absolute Linux paths. Clear the clipboard afterward.
 
 ## API key
 
