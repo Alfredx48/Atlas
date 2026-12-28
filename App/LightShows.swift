@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import UniformTypeIdentifiers
 
 // No audio input or recording output. Keep just one recent color on the capture queue.
 private final class TVSampler: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
@@ -91,6 +92,9 @@ struct LightShows: View {
     @State private var seconds = 2
     @State private var status = ""
     @State private var busy = false
+    @State private var backgroundMic = false
+    @State private var choosingAudio = false
+    @State private var track: URL?
     @State private var microphone: MicrophoneMeter?
     @State private var loudness = 0
     private var sampling: Bool { camera != nil || microphone != nil }
@@ -108,16 +112,21 @@ struct LightShows: View {
                         ForEach(["Aurora","Sunset","Prism"], id: \.self) { Text($0) }
                         if !custom.isEmpty { Text("Assistant colors").tag("Custom") }
                         Text("Music · PC audio").tag("PC audio")
+                        Text("Music · Audio file").tag("File")
                         Text("Music · iPhone mic").tag("Microphone")
                         Text("TV sync · Camera").tag("TV")
                     }
                     if style == "PC audio" {
-                        Text("Change colors on beats from the default Windows audio output, even at low speaker volume. No microphone needed. Runs for up to one hour.")
+                        Text("For Spotify, choose your PC in the Spotify device picker. Glowharp follows bass, mids and treble on the Windows output without a microphone.")
                     } else if style == "Microphone" {
-                        Text("Follow beats in the room. Keep this screen open. Only loudness levels go to the PC. No audio is saved.")
+                        Toggle("Keep mic on in other apps", isOn: $backgroundMic)
+                        Text(backgroundMic ? "The mic stays active when you switch to Spotify or lock your phone. Return here to stop. Only sound levels go to your PC." : "Measures sound in the room. Leaving this screen stops the mic. No audio is saved.")
                         if microphone != nil {
                             ProgressView("Microphone level", value: Double(loudness), total: 90)
                         }
+                    } else if style == "File" {
+                        Button(track?.lastPathComponent ?? "Choose audio from Files") { choosingAudio = true }
+                        Text("Play a local audio file here without the mic. Spotify downloads stay inside Spotify.")
                     } else if style == "TV" {
                         Text("Point the rear camera at the TV. Center the picture and keep Glowharp open. Only the average color goes to your PC.")
                         if let camera { CameraView(session: camera.session).frame(height: 240) }
@@ -129,7 +138,7 @@ struct LightShows: View {
                         .foregroundStyle(.secondary)
                 }.disabled(busy || sampling)
                 Section {
-                    Button(style == "Microphone" ? "Start microphone sync" : "Start on PC") { start() }.disabled(busy || sampling || targets.isEmpty)
+                    Button(style == "Microphone" ? "Start microphone sync" : style == "File" ? "Play and sync" : "Start on PC") { start() }.disabled(busy || sampling || targets.isEmpty || (style == "File" && track == nil))
                     Button("Stop show", role: .destructive) {
                         stopSampling()
                         Task { await command(DesktopRequest(action: "stopShow")) }
@@ -144,7 +153,15 @@ struct LightShows: View {
             .task { await reload() }
             .refreshable { if !sampling && !busy { await reload() } }
             .onDisappear { stopSampling() }
-            .onChange(of: phase) { if phase == .background, sampling { stopSampling(); status = "Sync stopped." } }
+            .fileImporter(isPresented: $choosingAudio, allowedContentTypes: [.audio]) { result in
+                do { track = try result.get() } catch { status = "Couldn’t open this audio file." }
+            }
+            .onChange(of: phase) {
+                if phase == .background, camera != nil || (microphone != nil && style != "File" && !backgroundMic) {
+                    stopSampling()
+                    status = "Sync stopped."
+                }
+            }
         }
     }
 
@@ -181,7 +198,8 @@ struct LightShows: View {
     private func startMicrophone(_ request: DesktopRequest) {
         let meter = MicrophoneMeter()
         microphone = meter
-        status = "Starting microphone…"
+        let file = style == "File" ? track : nil
+        status = file == nil ? "Starting microphone…" : "Opening audio…"
         stream = Task { @MainActor in
             var id: String?
             defer {
@@ -193,34 +211,37 @@ struct LightShows: View {
                 if let id { Task { _ = try? await send(DesktopRequest(action: "stopShow", target: id)) } }
             }
             do {
-                try await meter.start()
+                guard let key = DesktopClient.savedKey() else { throw LinkError.auth }
+                try await meter.start(file: file)
                 try Task.checkCancellation()
-                guard phase != .background else { return }
+                guard phase != .background || backgroundMic || file != nil else { return }
                 UIApplication.shared.isIdleTimerDisabled = true
                 let reply = try await send(request)
                 if reply.showName == "Microphone" { id = reply.showID }
                 try Task.checkCancellation()
-                status = reply.message
+                status = file != nil && id != nil ? "Playing · Audio file" : reply.message
                 guard let session = id else { return }
                 while !Task.isCancelled {
                     try await Task.sleep(for: .milliseconds(80))
-                    guard let level = meter.level() else { status = "Microphone interrupted. Restart sync."; return }
-                    loudness = level
-                    let result = try await send(DesktopRequest(action: "audioLevel", target: session, level: level))
+                    if meter.ended { status = "Playback ended."; return }
+                    guard let levels = meter.level() else { status = "Audio interrupted. Restart sync."; return }
+                    loudness = levels[0]
+                    let update = DesktopRequest(action: "audioLevel", target: session, level: levels[0], bands: Array(levels.dropFirst()))
+                    let result = try await DesktopClient.send(update, host: host, key: key)
                     try Task.checkCancellation()
                     if result.showID != session { status = "Music sync ended."; return }
                 }
-            } catch LinkError.auth { status = "Allow microphone access in Settings and check your PC pairing." }
-            catch { if !Task.isCancelled { status = "Check the microphone and Windows Glowharp, then restart sync." } }
+            } catch LinkError.auth { status = file == nil ? "Allow microphone access in Settings and check your PC pairing." : "Check your PC pairing." }
+            catch { if !Task.isCancelled { status = "Check the audio source and Windows Glowharp, then restart sync." } }
         }
     }
 
     private func start() {
         let ids = targets.map(\.id).filter { style != "Custom" || custom[$0] != nil }
-        let request = DesktopRequest(action: "show", level: seconds, scene: style,
+        let request = DesktopRequest(action: "show", level: seconds, scene: style == "File" ? "Microphone" : style,
                                      changes: style == "Custom" ? custom : nil,
                                      assistant: AssistantQuery(mode: "Show", prompt: "", targets: ids))
-        if style == "Microphone" { startMicrophone(request); return }
+        if style == "Microphone" || style == "File" { startMicrophone(request); return }
         guard style == "TV" else { Task { await command(request) }; return }
         let sampler = TVSampler()
         camera = sampler

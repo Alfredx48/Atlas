@@ -44,6 +44,7 @@ struct DesktopRequest: Encodable {
     }
     var changes: [String: Change]? = nil
     var assistant: AssistantQuery? = nil
+    var bands: [Int]? = nil
 }
 
 enum DesktopClient {
