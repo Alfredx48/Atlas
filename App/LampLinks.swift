@@ -78,3 +78,58 @@ enum RouteChoice: String, CaseIterable {
         }
     }
 }
+
+// Only addresses and roles live in preferences. A pre-upgrade installation keeps
+// its original Keychain item until the user explicitly forgets that controller.
+struct ControllerRoutes {
+    var defaults: UserDefaults = .standard
+    var active: String { defaults.string(forKey: "desktopAddress") ?? "" }
+    var core: String? { defaults.string(forKey: "atlasCoreHost") }
+    var desktop: String? { defaults.string(forKey: "atlasDesktopHost") }
+    var pending: String? { defaults.string(forKey: "atlasUnidentifiedHost") }
+    var hosts: [String] {
+        var saved = [core, desktop, pending].compactMap { $0 }
+        if !active.isEmpty && !saved.contains(active) { saved.append(active) }
+        return saved
+    }
+    func account(_ host: String) -> String? {
+        guard hosts.contains(host) else { return nil }
+        return defaults.string(forKey: "controllerAccount.\(host)") ?? "remote"
+    }
+    func title(_ host: String) -> String {
+        if core == host { return "Atlas Core" }
+        if desktop == host { return "Atlas Desktop" }
+        return "Controller"
+    }
+    func canPair(_ host: String, isCore: Bool) -> Bool {
+        !hosts.contains(host) && hosts.count < 2 && (isCore ? core : desktop) == nil
+    }
+    func preserveLegacy() {
+        if !active.isEmpty && active != core && active != desktop {
+            defaults.set(active, forKey: "atlasUnidentifiedHost")
+        }
+    }
+    func identify(_ host: String, isCore: Bool) {
+        // A Pi running an older bridge may have omitted its kind before the upgrade.
+        if isCore && core == nil && desktop == host { defaults.removeObject(forKey: "atlasDesktopHost") }
+        guard (isCore ? core : desktop) == nil, (isCore ? desktop : core) != host else { return }
+        if pending == host { defaults.removeObject(forKey: "atlasUnidentifiedHost") }
+        defaults.set(host, forKey: isCore ? "atlasCoreHost" : "atlasDesktopHost")
+    }
+    func fallback(from host: String, action: String, route: RouteChoice) -> String? {
+        guard route != .pc, active == host, ["list", "refresh", "apply"].contains(action) else { return nil }
+        return hosts.first { $0 != host }
+    }
+    func homeKey(_ host: String) -> String {
+        account(host) == "remote" ? "desktopHomeAddress" : "controllerHome.\(host)"
+    }
+    func forget(_ host: String) {
+        defaults.removeObject(forKey: homeKey(host))
+        defaults.removeObject(forKey: "controllerAccount.\(host)")
+        defaults.removeObject(forKey: "controllerPort.\(host)")
+        if core == host { defaults.removeObject(forKey: "atlasCoreHost") }
+        if desktop == host { defaults.removeObject(forKey: "atlasDesktopHost") }
+        if pending == host { defaults.removeObject(forKey: "atlasUnidentifiedHost") }
+        if active == host { defaults.set(core ?? desktop ?? pending ?? "", forKey: "desktopAddress") }
+    }
+}

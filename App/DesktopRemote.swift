@@ -15,14 +15,18 @@ struct UnifiedHome: View {
     private var idle: Bool { !phone.busy && !pc.busy && !phone.draining && !pc.draining }
     private var connection: String {
         if !usingPC {
-            if choice == .automatic && !host.isEmpty && pc.offline { return "Automatic · PC offline · Phone" }
+            if choice == .automatic && !host.isEmpty && pc.offline { return "Automatic · Controllers offline · Phone" }
             if choice == .automatic && !host.isEmpty { return "Automatic · Bluetooth" }
             return phone.bulbs.contains { $0.network != nil } ? "Phone" : "Phone · Bluetooth"
         }
-        if pc.offline { return "PC offline" }
-        if pc.desktop == nil { return "Connecting to PC…" }
-        let network = pc.desktop?.usedHomeWiFi == true ? "Home Wi-Fi" : (NetworkLight.tailscaleAddress(host) ? "Tailscale" : "Home network")
-        return (choice == .phone ? "PC fallback · " : choice == .automatic ? "Automatic · PC · " : "PC · ") + network
+        let preferred = DesktopClient.routes.title(host)
+        if pc.offline { return choice == .pc ? "\(preferred) offline" : "Controllers offline" }
+        guard let state = pc.desktop else { return "Connecting to \(preferred)…" }
+        let connected = state.contactedHost ?? host
+        let network = state.usedHomeWiFi == true ? "Home Wi-Fi" : (NetworkLight.tailscaleAddress(connected) ? "Tailscale" : "Home network")
+        let prefix = choice == .automatic ? "Automatic · " : ""
+        let fallback = connected != host || choice == .phone ? " fallback" : ""
+        return prefix + state.controllerName + fallback + " · " + network
     }
 
     var body: some View {
@@ -113,32 +117,55 @@ private struct ConnectionSettings: View {
     @State private var code = ""
     @State private var tailscale = true
     @State private var working = false
-    @AppStorage("desktopHomeAddress") private var homeIP = ""
+    @State private var adding = false
+    @State private var homeIP = ""
+    private func loadHomeIP() {
+        homeIP = UserDefaults.standard.string(forKey: DesktopClient.routes.homeKey(host)) ?? ""
+    }
     @State private var forgetting = false
     @State private var error = ""
 
     var body: some View {
         NavigationStack {
             Form {
-                if host.isEmpty { pairing } else {
+                if host.isEmpty || adding {
+                    pairing
+                    if adding { Button("Cancel pairing") { adding = false; error = ""; code = "" } }
+                } else {
                     Section {
                         Picker("Connection", selection: $choice) {
-                            ForEach(RouteChoice.allCases, id: \.self) { Text($0.rawValue) }
+                            ForEach(RouteChoice.allCases, id: \.self) { Text($0 == .pc ? "Remote" : $0.rawValue) }
                         }.pickerStyle(.segmented)
-                        Label(host, systemImage: "desktopcomputer")
+                        ForEach(DesktopClient.routes.hosts, id: \.self) { candidate in
+                            Button {
+                                choice = .pc
+                                select(candidate)
+                            } label: {
+                                HStack {
+                                    Label(DesktopClient.routes.title(candidate), systemImage: candidate == DesktopClient.coreHost ? "server.rack" : "desktopcomputer")
+                                    Spacer()
+                                    Text(candidate).font(.caption)
+                                    if candidate == host { Image(systemName: "checkmark") }
+                                }
+                            }
+                        }
                         if NetworkLight.tailscaleAddress(host) {
-                            TextField("Home Wi-Fi IP (optional)", text: $homeIP).keyboardType(.decimalPad)
-                            Text(homeIP.isEmpty ? "Enable home access on Windows, then enter the PC’s local IP or check once over Tailscale." :
+                            TextField("Home Wi-Fi IP (optional)", text: $homeIP)
+                                .keyboardType(.decimalPad)
+                                .onChange(of: homeIP) { _, address in
+                                    UserDefaults.standard.set(address, forKey: DesktopClient.routes.homeKey(host))
+                                }
+                            Text(homeIP.isEmpty ? "Enter this controller’s local IP or check once over Tailscale." :
                                  (NetworkLight.privateAddress(homeIP) ? "Uses home Wi-Fi first, then Tailscale." : "Enter a private IPv4 address."))
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
-                        Button("Check PC connection") { check() }
+                        Button("Check selected connection") { check() }
                         if choice == .phone {
-                            Text("Phone prefers direct control and switches to the PC if Bluetooth disconnects.")
+                            Text("Phone prefers direct control and switches to a controller if Bluetooth disconnects.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                     } footer: {
-                        Text("Match every light below. Automatic prefers connected Bluetooth lights and uses your PC or Raspberry Pi when the connection is unavailable.")
+                        Text("Automatic prefers matched Bluetooth lights, then Atlas Core, then Atlas Desktop. Tap a controller to use only that remote.")
                     }
                     if let snapshot = pc.desktop, !phone.bulbs.isEmpty {
                         Section {
@@ -156,30 +183,37 @@ private struct ConnectionSettings: View {
                                     }
                                 }
                             }
-                        } header: { Text("Match PC lights to phone lights") } footer: {
+                        } header: { Text("Match controller lights to phone lights") } footer: {
                             Text(links.complete(for: phone.bulbs.map(\.id)) ?
                                  "All lights matched. Both connections use your phone’s names, rooms and scenes." :
                                  "Choose the same physical light on each device. Each phone light can only be matched once.")
                         }
                     }
                     Section {
-                        Button("Forget PC", role: .destructive) { forgetting = true }
-                            .confirmationDialog("Remove this PC and its saved code?", isPresented: $forgetting) {
-                                Button("Forget PC", role: .destructive) {
-                                    try? DesktopClient.remember(nil)
-                                    UserDefaults.standard.removeObject(forKey: AssistantUndo.storageKey)
-                                    homeIP = ""
-                                    host = ""
-                                    choice = .automatic
-                                    LampLinks.saved = LampLinks()
-                                    pc.configurePC("")
-                                    dismiss()
+                        if DesktopClient.routes.hosts.count < 2 {
+                            Button("Pair another controller") { adding = true; error = ""; address = ""; code = "" }
+                        }
+                        Button("Forget " + DesktopClient.routes.title(host), role: .destructive) { forgetting = true }
+                            .confirmationDialog("Remove the selected controller and its saved code?", isPresented: $forgetting) {
+                                Button("Forget controller", role: .destructive) {
+                                    do {
+                                        try DesktopClient.forget(host)
+                                        UserDefaults.standard.removeObject(forKey: AssistantUndo.storageKey)
+                                        choice = .automatic
+                                        select(DesktopClient.routes.active)
+                                        if host.isEmpty { LampLinks.saved = LampLinks() }
+                                        dismiss()
+                                    } catch { self.error = "Unlock your phone and try again." }
                                 }
                             }
-                    } footer: { Text("Widgets and Siri use this connection too. Unlock your iPhone for PC control.") }
+                    } footer: { Text("Widgets and Siri use this connection too. Unlock your iPhone for remote control.") }
                 }
                 if !error.isEmpty { Text(error).foregroundStyle(Color.amber) }
-                if working { ProgressView("Contacting PC…") }
+                if working { ProgressView("Contacting controller…") }
+            }
+            .onAppear { loadHomeIP() }
+            .onChange(of: choice) { _, route in
+                if route != .pc, let core = DesktopClient.coreHost, host != core { select(core) }
             }
             .navigationTitle("Connection")
             .toolbar { Button("Done") { dismiss() } }
@@ -194,40 +228,52 @@ private struct ConnectionSettings: View {
                 Text("Home network").tag(false)
                 Text("Tailscale").tag(true)
             }.pickerStyle(.segmented)
-            TextField(tailscale ? "PC Tailscale IP (100.x.x.x)" : "PC address", text: $address).keyboardType(.decimalPad)
+            TextField(tailscale ? "Tailscale IP (100.x.x.x)" : "Local IP address", text: $address).keyboardType(.decimalPad)
             SecureField("32-character pairing code", text: $code)
                 .textInputAutocapitalization(.characters).autocorrectionDisabled()
             Button("Connect") { check() }
                 .disabled(!(tailscale ? NetworkLight.tailscaleAddress(address) : NetworkLight.privateAddress(address)) || DesktopClient.key(code) == nil)
         } header: { Text("Connect to PC or Raspberry Pi") } footer: {
-            Text("Use Phone remote on Windows or the phone sharing code on your Raspberry Pi. Enter the address and code for one computer.")
+            Text("Use Phone remote on Windows or the phone sharing code on your Raspberry Pi. Each controller has its own address and code.")
         }
     }
 
+    private func select(_ destination: String) {
+        host = destination
+        loadHomeIP()
+        pc.configurePC(destination)
+        error = ""
+    }
+
     private func check() {
-        let destination = host.isEmpty ? address : host
-        guard let key = host.isEmpty ? DesktopClient.key(code) : DesktopClient.savedKey() else {
-            error = "Forget this PC and enter the pairing code again."
+        let pairingNew = host.isEmpty || adding
+        let destination = pairingNew ? address : host
+        guard let key = pairingNew ? DesktopClient.key(code) : DesktopClient.savedKey(for: destination) else {
+            error = "Unlock your phone or enter the pairing code again."
             return
         }
         working = true
         Task { @MainActor in
             defer { working = false }
             do {
-                let state = try await DesktopClient.send(DesktopRequest(action: "list"), host: destination, key: key)
-                if host.isEmpty {
-                    try DesktopClient.remember(key)
-                    pc.configurePC(destination)
-                    host = destination
-                    homeIP = DesktopClient.homeCandidate(host: destination, paired: destination, address: state.homeAddress) ?? ""
+                let state = try await DesktopClient.send(DesktopRequest(action: "list"), host: destination, key: key, allowFallback: false)
+                if pairingNew {
+                    guard DesktopClient.routes.canPair(destination, isCore: state.isCore) else {
+                        error = "Already paired. Forget the existing controller of this type before replacing it."
+                        return
+                    }
+                    try DesktopClient.pair(key, host: destination, state: state)
                     choice = .automatic
+                    select(DesktopClient.coreHost ?? DesktopClient.routes.pending ?? destination)
                     code = ""
+                    adding = false
                 }
-                try pc.applySnapshot(state)
+                loadHomeIP()
+                if destination == host { try pc.applySnapshot(state) }
                 links = LampLinks.saved
                 let network = state.usedHomeWiFi == true ? "Home Wi-Fi" : (NetworkLight.tailscaleAddress(destination) ? "Tailscale" : "Home network")
-                error = "PC connected · " + network
-            } catch { self.error = "Check the PC address, code and network connection." }
+                error = state.controllerName + " connected · " + network
+            } catch { self.error = "Check the controller address, code and network connection." }
         }
     }
 }

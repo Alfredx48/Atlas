@@ -30,6 +30,10 @@ struct DesktopState: Decodable {
     let showName: String?
     let showID: String?
     var usedHomeWiFi: Bool?
+    var controllerKind: String?
+    var contactedHost: String?
+    var isCore: Bool { controllerKind == "atlas-core" }
+    var controllerName: String { isCore ? "Atlas Core" : "Atlas Desktop" }
 }
 
 struct DesktopRequest: Encodable {
@@ -59,23 +63,39 @@ enum DesktopClient {
         return key
     }
 
-    private static let item: [String: Any] = [
-        kSecClass as String: kSecClassGenericPassword,
-        kSecAttrService as String: "Glowharp.Desktop",
-        kSecAttrAccount as String: "remote"
-    ]
+    static var routes: ControllerRoutes { ControllerRoutes() }
+    static var coreHost: String? { routes.core }
+    static var desktopHost: String? { routes.desktop }
 
-    static func remember(_ key: Data?) throws {
-        SecItemDelete(item as CFDictionary)
-        guard let key else { return }
-        var attributes = item
+    private static func item(_ account: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: "Glowharp.Desktop",
+         kSecAttrAccount as String: account]
+    }
+
+    static func pair(_ key: Data, host: String, state: DesktopState) throws {
+        guard routes.canPair(host, isCore: state.isCore) else { throw LinkError.address }
+        let account = UUID().uuidString
+        var attributes = item(account)
         attributes[kSecValueData as String] = key
         attributes[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         guard SecItemAdd(attributes as CFDictionary, nil) == errSecSuccess else { throw LinkError.auth }
+        routes.preserveLegacy()
+        routes.defaults.set(account, forKey: "controllerAccount.\(host)")
+        routes.identify(host, isCore: state.isCore)
+        routes.defaults.set(homeCandidate(host: host, paired: host, address: state.homeAddress), forKey: routes.homeKey(host))
     }
 
-    static func savedKey() -> Data? {
-        var query = item
+    static func forget(_ host: String) throws {
+        guard let account = routes.account(host) else { throw LinkError.auth }
+        let result = SecItemDelete(item(account) as CFDictionary)
+        guard result == errSecSuccess || result == errSecItemNotFound else { throw LinkError.auth }
+        routes.forget(host)
+    }
+
+    static func savedKey(for host: String? = nil) -> Data? {
+        guard let account = routes.account(host ?? routes.active) else { return nil }
+        var query = item(account)
         query[kSecReturnData as String] = true
         var value: CFTypeRef?
         guard SecItemCopyMatching(query as CFDictionary, &value) == errSecSuccess else { return nil }
@@ -88,22 +108,34 @@ enum DesktopClient {
         return address
     }
 
-    static func send(_ request: DesktopRequest, host: String, key: Data) async throws -> DesktopState {
+    static func send(_ request: DesktopRequest, host: String, key: Data, allowFallback: Bool = true) async throws -> DesktopState {
+        do { return try await transmit(request, host: host, key: key) }
+        catch ConnectionError.noChallenge {
+            try Task.checkCancellation()
+            guard allowFallback,
+                  let other = routes.fallback(from: host, action: request.action, route: RouteChoice.saved),
+                  let otherKey = savedKey(for: other) else { throw ConnectionError.noChallenge }
+            return try await transmit(request, host: other, key: otherKey)
+        }
+    }
+
+    private static func transmit(_ request: DesktopRequest, host: String, key: Data) async throws -> DesktopState {
         guard NetworkLight.privateAddress(host) || NetworkLight.tailscaleAddress(host), key.count == 16 else { throw LinkError.address }
         let defaults = UserDefaults.standard
         // An unfamiliar Wi-Fi network may reuse the PC's IP. Authenticate a read
         // before sending anything else. Never retry a write after transmission.
-        if let local = homeCandidate(host: host, paired: defaults.string(forKey: "desktopAddress"),
-                                     address: defaults.string(forKey: "desktopHomeAddress")),
+        if let local = homeCandidate(host: host, paired: routes.hosts.contains(host) ? host : nil,
+                                     address: defaults.string(forKey: routes.homeKey(host))),
            let snapshot = try? await exchange(DesktopRequest(action: "list"), host: local, key: key,
                                               alternate: true, home: true), snapshot.homeAddress == local {
             try Task.checkCancellation()
-            if request.action == "list" { return snapshot }
-            do { return try await exchange(request, host: local, key: key, alternate: true, home: true) }
+            if request.action == "list" { return authenticated(snapshot, host: host) }
+            do { return authenticated(try await exchange(request, host: local, key: key, alternate: true, home: true), host: host) }
             catch ConnectionError.noChallenge { /* Still safe to try the VPN. */ }
         }
         try Task.checkCancellation()
-        let prefersAlternate = defaults.bool(forKey: "desktopAlternatePort")
+        let portKey = "controllerPort.\(host)"
+        let prefersAlternate = defaults.bool(forKey: portKey)
         let result: DesktopState
         do {
             result = try await exchange(request, host: host, key: key, alternate: prefersAlternate)
@@ -111,9 +143,16 @@ enum DesktopClient {
             try Task.checkCancellation()
             result = try await exchange(request, host: host, key: key, alternate: !prefersAlternate)
         }
-        if defaults.string(forKey: "desktopAddress") == host {
-            defaults.set(homeCandidate(host: host, paired: host, address: result.homeAddress), forKey: "desktopHomeAddress")
+        if routes.hosts.contains(host) {
+            defaults.set(homeCandidate(host: host, paired: host, address: result.homeAddress), forKey: routes.homeKey(host))
         }
+        return authenticated(result, host: host)
+    }
+
+    private static func authenticated(_ reply: DesktopState, host: String) -> DesktopState {
+        var result = reply
+        result.contactedHost = host
+        if routes.hosts.contains(host) { routes.identify(host, isCore: result.isCore) }
         return result
     }
 
@@ -168,7 +207,7 @@ enum DesktopClient {
         let data = try AES.GCM.open(AES.GCM.SealedBox(combined: reply), using: secret, authenticating: packet.prefix(12))
         var result = try JSONDecoder().decode(DesktopState.self, from: data)
         result.usedHomeWiFi = home
-        if !home { UserDefaults.standard.set(alternate, forKey: "desktopAlternatePort") }
+        if !home { UserDefaults.standard.set(alternate, forKey: "controllerPort.\(host)") }
         return result
     }
 }

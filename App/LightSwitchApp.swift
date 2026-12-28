@@ -58,7 +58,7 @@ struct Home: View {
                     ContentUnavailableView {
                         Label("Sync", systemImage: "waveform")
                     } description: {
-                        Text("Connect to Atlas Desktop to sync music, TV and light shows.")
+                        Text("Pair Atlas Core or Atlas Desktop to use Sync.")
                     } actions: { Button("Connection settings", action: configure) }
                 } else {
                     LightShows(host: host, lamps: nil, palette: nil).id(host)
@@ -81,7 +81,7 @@ struct Home: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Atlas").accessibilityAddTraits(.isHeader).font(.system(.largeTitle, design: .rounded, weight: .bold))
                             Button(action: configure) {
-                                Label(connection, systemImage: hue.throughPC ? "desktopcomputer" : "iphone")
+                                Label(connection, systemImage: hue.throughPC ? (hue.desktop?.isCore == true ? "server.rack" : "desktopcomputer") : "iphone")
                                     .font(.caption.weight(.semibold)).foregroundStyle(Color.amber)
                                     .padding(.vertical, 5)
                             }.disabled(hue.busy || hue.draining).accessibilityHint("Choose a connection")
@@ -102,7 +102,7 @@ struct Home: View {
                         ContentUnavailableView {
                             Label(connection, systemImage: "desktopcomputer")
                         } description: {
-                            Text(hue.desktop == nil ? "Check sharing on your PC or choose Phone to use nearby lights." : "Add lights in Atlas Desktop, then refresh.")
+                            Text(hue.desktop == nil ? "Check controller sharing or choose Phone to use nearby lights." : "Add lights on your controller, then refresh.")
                         } actions: { Button("Connection settings", action: configure).foregroundStyle(Color.amber) }
                     } else if hue.bulbs.isEmpty {
                         VStack(spacing: 18) {
@@ -181,7 +181,7 @@ struct Home: View {
                 if hue.busy { ProgressView() }
                 if hue.needsBluetooth, let usePC, !hue.busy {
                     Text("iPhone Bluetooth is off.").font(.footnote)
-                    Button("Use PC", action: usePC)
+                    Button("Use controller", action: usePC)
                         .buttonStyle(.borderedProminent).fixedSize().disabled(hue.draining)
                 } else {
                     Text(hue.message).font(.footnote).lineLimit(4)
@@ -213,7 +213,7 @@ struct Home: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             } else {
-                Section("PC lights") { Text("Add and manage lamps in Atlas Desktop. Match them under Connection to use your phone’s names and rooms.") }
+                Section("Controller lights") { Text("Add and manage lamps on your controller. Match them under Connection to use your phone’s names and rooms.") }
             }
             if !hue.bulbs.isEmpty {
                 Section("Detected controls") {
@@ -384,7 +384,7 @@ struct Home: View {
                         SceneGallery(hue: hue, scenes: .constant([]), target: bulb.id)
                     }
                     if let names = hue.desktop?.scenes, !names.isEmpty {
-                        Menu("Saved on PC") {
+                        Menu("Saved on controller") {
                             ForEach(names, id: \.self) { name in
                                 Button(name) { Task { await hue.applySavedPC(name, to: bulb.id) } }
                             }

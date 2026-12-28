@@ -58,6 +58,9 @@ func testSceneMatch() {
         second: .init(power: false)
     ])
     let wire = try! JSONDecoder().decode(DesktopState.self, from: Data(#"{"message":"Preview ready","scenes":[],"recipes":[],"lamps":[],"proposal":{"title":"Reading","changes":{"000000001234ABCD":{"power":true,"level":40,"tone":"cgE="}}}}"#.utf8))
+    precondition(wire.controllerName == "Atlas Desktop")
+    let pi = try! JSONDecoder().decode(DesktopState.self, from: Data(#"{"message":"Ready","scenes":[],"recipes":[],"lamps":[],"controllerKind":"atlas-core"}"#.utf8))
+    precondition(pi.controllerName == "Atlas Core")
     let partial = try! wire.proposal!.scene(targets: [first,second], bulbs: lamps, links: mapping)
     precondition(partial.lamps.count == 1 && partial.lamps[0].id == b && partial.lamps[0].brightness == 40)
     precondition(partial.lamps[0].tone?.tone == Data([114,1]))
@@ -110,6 +113,36 @@ func testSceneMatch() {
     let suite = "Glowharp.SceneTests." + UUID().uuidString
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
+    let routes = ControllerRoutes(defaults: defaults)
+    defaults.set("legacy", forKey: "desktopAddress")
+    precondition(routes.account("legacy") == "remote" && routes.account("other") == nil)
+    routes.preserveLegacy()
+    routes.identify("pi", isCore: true)
+    defaults.set("new-item", forKey: "controllerAccount.pi")
+    defaults.set("pi", forKey: "desktopAddress")
+    precondition(routes.hosts == ["pi", "legacy"] && routes.account("legacy") == "remote")
+    routes.identify("legacy", isCore: false)
+    precondition(routes.desktop == "legacy" && routes.pending == nil)
+    precondition(routes.account("pi") == "new-item" && routes.homeKey("legacy") != routes.homeKey("pi"))
+    precondition(!routes.canPair("another", isCore: true))
+    for action in ["list", "refresh", "apply"] {
+        precondition(routes.fallback(from: "pi", action: action, route: .automatic) == "legacy")
+        precondition(routes.fallback(from: "pi", action: action, route: .pc) == nil)
+        precondition(routes.fallback(from: "legacy", action: action, route: .automatic) == nil)
+    }
+    for action in ["preview", "scene", "start", "bands", "stop"] {
+        precondition(routes.fallback(from: "pi", action: action, route: .automatic) == nil)
+    }
+    routes.forget("pi")
+    precondition(routes.active == "legacy" && routes.account("legacy") == "remote" && routes.account("pi") == nil)
+    routes.forget("legacy")
+    precondition(routes.hosts.isEmpty)
+    defaults.set("old-pi", forKey: "desktopAddress")
+    routes.identify("old-pi", isCore: false)
+    routes.identify("old-pi", isCore: true)
+    precondition(routes.core == "old-pi" && routes.desktop == nil && routes.account("old-pi") == "remote")
+    routes.forget("old-pi")
+    // End dual-controller checks
     defaults.set("pc", forKey: "desktopAddress")
     defaults.set(RouteChoice.phone.rawValue, forKey: "routeChoice")
     RouteChoice.migratePairedPhone(in: defaults)

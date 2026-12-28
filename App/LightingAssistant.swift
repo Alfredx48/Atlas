@@ -43,13 +43,13 @@ struct LightingAssistant: View {
             Form {
                 Section {
                     Label("Qwen 3.5 4B on Windows", systemImage: "desktopcomputer")
-                    if host.isEmpty {
-                        Text("Pair your Windows PC under Connection in Atlas first.")
+                    if DesktopClient.desktopHost == nil {
+                        Text("Pair Atlas Desktop under Connection for AI requests. Surprise Me works with Atlas Core alone.")
                     } else if lights.isEmpty && !working {
-                        Button("Reconnect to PC") { job = Task { await load() } }
+                        Button("Reconnect to controller") { job = Task { await load() } }
                     }
                 } footer: {
-                    Text("Runs immediately through your paired PC. Undo restores the last assistant change.")
+                    Text("Your selected controller applies changes immediately. Undo restores the last assistant change.")
                 }
                 if !lights.isEmpty {
                     Button { shows = true } label: { Label("Light shows and TV sync", systemImage: "play.rectangle") }.disabled(working)
@@ -61,7 +61,7 @@ struct LightingAssistant: View {
                         }.disabled(working)
                     }
                     if let draft { review(draft) }
-                } else if working { ProgressView("Checking PC…") }
+                } else if working { ProgressView("Checking controller…") }
                 if !message.isEmpty { Section { Text(message).foregroundStyle(Color.amber) } }
             }
             .navigationTitle("Atlas Intelligence").navigationBarTitleDisplayMode(.inline)
@@ -146,8 +146,9 @@ struct LightingAssistant: View {
     private func reset() { draft = nil; palette = nil; pcProposal = nil; message = "" }
 
     private func send(_ request: DesktopRequest) async throws -> DesktopState {
-        guard let key = DesktopClient.savedKey() else { throw LinkError.auth }
-        let reply = try await DesktopClient.send(request, host: host, key: key)
+        let destination = request.action == "preview" ? DesktopClient.desktopHost : host
+        guard let destination, let key = DesktopClient.savedKey(for: destination) else { throw LinkError.auth }
+        let reply = try await DesktopClient.send(request, host: destination, key: key, allowFallback: request.action != "preview")
         try Task.checkCancellation()
         return reply
     }
@@ -158,8 +159,8 @@ struct LightingAssistant: View {
         do {
             let reply = try await send(DesktopRequest(action: "list"))
             lights = reply.lamps
-            message = lights.isEmpty ? "Add lamps in Atlas Desktop first." : ""
-        } catch { message = "Unlock your phone and check Atlas Desktop and your network or Tailscale connection." }
+            message = lights.isEmpty ? "Add lamps to your controller first." : ""
+        } catch { message = "Unlock your phone and check your controller and network or Tailscale connection." }
     }
 
     private func apply(_ changes: [String: DesktopRequest.Change]) async -> Bool {
@@ -195,6 +196,10 @@ struct LightingAssistant: View {
             if surprise {
                 proposal = try AssistantProposal.surprise(targets: query.targets, excluding: lastSurprise)
             } else {
+                guard DesktopClient.desktopHost != nil else {
+                    message = "Pair Atlas Desktop for AI requests or use Surprise Me."
+                    return
+                }
                 let response = try await send(DesktopRequest(action: "preview", assistant: query))
                 guard let generated = response.proposal else { message = response.message; return }
                 proposal = generated

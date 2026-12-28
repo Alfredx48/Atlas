@@ -1078,7 +1078,7 @@ extension HueController {
 
     @discardableResult @MainActor func pollPC(refresh: Bool, forCommand: Bool = false) async -> Bool {
         guard let host = desktopHost, !busy, !draining || forCommand else { return false }
-        guard let key = DesktopClient.savedKey() else { offline = true; return false }
+        guard let key = DesktopClient.savedKey(for: host) else { offline = true; return false }
         if forCommand { running = true }
         defer { if forCommand { running = false } }
         remoteRevision += 1
@@ -1132,12 +1132,14 @@ extension HueController {
     }
 
     @MainActor func performPC(_ request: DesktopRequest, count: Int, applied: (String,String)? = nil) async -> Bool {
-        guard !busy, let host = desktopHost, let key = DesktopClient.savedKey() else { return false }
+        // Named scenes belong to the controller that advertised them.
+        let destination = request.action == "scene" ? desktop?.contactedHost : desktopHost
+        guard !busy, let host = destination, let key = DesktopClient.savedKey(for: host) else { return false }
         remoteRevision += 1
         running = true
         stopping = false
         confirmedCount = 0
-        message = "Contacting PC…"
+        message = "Contacting controller…"
         defer { running = false; stopping = false }
         do {
             let result = try await DesktopClient.send(request, host: host, key: key)
@@ -1160,7 +1162,7 @@ extension HueController {
             edits = EditQueue()
             unreachable = Set(bulbs.map(\.id))
             WidgetStatus.update(failed: true)
-            message = "PC didn’t confirm. Refresh before repeating a change."
+            message = "Controller didn’t confirm. Refresh before repeating a change."
             return false
         }
     }
@@ -1200,14 +1202,14 @@ extension HueController {
             remote.publishActions()
             return phone
         }
-        guard let key = DesktopClient.savedKey() else {
-            throw SwitchFailure(errorDescription: "Unlock your iPhone and check the PC connection in Atlas.")
+        guard let key = DesktopClient.savedKey(for: host) else {
+            throw SwitchFailure(errorDescription: "Unlock your iPhone and check the controller connection in Atlas.")
         }
         if remote.desktopHost != host { remote.configurePC(host) }
         remote.remoteRevision += 1
         let revision = remote.remoteRevision
         remote.running = true
-        remote.message = "Checking PC…"
+        remote.message = "Checking controller…"
         defer {
             remote.running = false
             remote.message = ""
@@ -1234,7 +1236,7 @@ extension HueController {
         let linked = LampLinks.saved.complete(for: phone.bulbs.map(\.id))
         guard !pcOnly, !choice.usesPC(host: host, offline: true, linked: linked) else {
             WidgetStatus.update(failed: true)
-            throw SwitchFailure(errorDescription: "PC unavailable. Check sharing and your connection in Atlas.")
+            throw SwitchFailure(errorDescription: "Controller unavailable. Check sharing and your connection in Atlas.")
         }
         return phone
     }

@@ -90,6 +90,9 @@ struct LightShows: View {
     @Environment(\.dismiss) private var dismiss
     @State private var style = "Aurora"
     @State private var seconds = 2
+    @State private var detectedCore: Bool?
+    private var isCore: Bool { detectedCore ?? (host == DesktopClient.coreHost) }
+    private var controller: String { isCore ? "Atlas Core" : "Atlas Desktop" }
     @State private var status = ""
     @State private var busy = false
     @State private var backgroundMic = false
@@ -111,7 +114,11 @@ struct LightShows: View {
                     Picker("Show", selection: $style) {
                         ForEach(["Aurora","Sunset","Prism"], id: \.self) { Text($0) }
                         if !custom.isEmpty { Text("Assistant colors").tag("Custom") }
-                        Text("Music · PC audio").tag("PC audio")
+                        if isCore {
+                            ForEach(["Sunrise", "Dusk", "Candlelight", "Fireplace"], id: \.self) { Text($0) }
+                        } else {
+                            Text("Music · PC audio").tag("PC audio")
+                        }
                         Text("Music · Audio file").tag("File")
                         Text("Music · iPhone mic").tag("Microphone")
                         Text("TV sync · Camera").tag("TV")
@@ -120,7 +127,7 @@ struct LightShows: View {
                         Text("For Spotify, choose your PC in the Spotify device picker. Atlas follows bass, mids and treble on the Windows output without a microphone.")
                     } else if style == "Microphone" {
                         Toggle("Keep mic on in other apps", isOn: $backgroundMic)
-                        Text(backgroundMic ? "The mic stays active when you switch to Spotify or lock your phone. Return here to stop. Only sound levels go to your PC." : "Measures sound in the room. Leaving this screen stops the mic. No audio is saved.")
+                        Text(backgroundMic ? "The mic stays active when you switch to Spotify or lock your phone. Return here to stop. Only sound levels go to \(controller)." : "Measures sound in the room. Leaving this screen stops the mic. No audio is saved.")
                         if microphone != nil {
                             ProgressView("Microphone level", value: Double(loudness), total: 90)
                         }
@@ -128,23 +135,25 @@ struct LightShows: View {
                         Button(track?.lastPathComponent ?? "Choose audio from Files") { choosingAudio = true }
                         Text("Play a local audio file here without the mic. Spotify downloads stay inside Spotify.")
                     } else if style == "TV" {
-                        Text("Point the rear camera at the TV. Center the picture and keep Atlas open. Only the average color goes to your PC.")
+                        Text("Point the rear camera at the TV. Center the picture and keep Atlas open. Only the average color goes to \(controller).")
                         if let camera { CameraView(session: camera.session).frame(height: 240) }
+                    } else if style == "Sunrise" || style == "Dusk" {
+                        Stepper("Fade over \(seconds) min", value: $seconds, in: 1...10)
                     } else {
                         Stepper("Step every \(seconds) s", value: $seconds, in: 1...10)
-                        Text("Your PC runs the show for up to one hour, even if you close the app.")
+                        Text("\(controller) runs the show for up to one hour, even if you close the app.")
                     }
                     Text(targets.filter { style != "Custom" || custom[$0.id] != nil }.map(\.name).joined(separator: " · "))
                         .foregroundStyle(.secondary)
                 }.disabled(busy || sampling)
                 Section {
-                    Button(style == "Microphone" ? "Start microphone sync" : style == "File" ? "Play and sync" : "Start on PC") { start() }.disabled(busy || sampling || targets.isEmpty || (style == "File" && track == nil))
+                    Button(style == "Microphone" ? "Start microphone sync" : style == "File" ? "Play and sync" : "Start on \(controller)") { start() }.disabled(busy || sampling || targets.isEmpty || (style == "File" && track == nil))
                     Button("Stop show", role: .destructive) {
                         stopSampling()
                         Task { await command(DesktopRequest(action: "stopShow")) }
                     }.disabled(busy && !sampling)
                     Text(status).foregroundStyle(Color.amber)
-                } footer: { Text("Stopping leaves the last colors in place. A new PC lighting command also ends the show.") }
+                } footer: { Text("Stopping leaves the last colors in place. A new lighting command also ends the show.") }
             }
             .navigationTitle(lamps == nil ? "Sync" : "Light shows")
             .toolbar {
@@ -169,22 +178,24 @@ struct LightShows: View {
         do {
             let state = try await send(DesktopRequest(action: "list"))
             guard !Task.isCancelled, !busy, !sampling else { return }
+            detectedCore = state.isCore
+            if state.isCore && style == "PC audio" { style = "Microphone" }
             discovered = state.lamps
-            status = state.showName.map { "Playing · " + $0 } ?? (targets.isEmpty ? "Add lamps on your PC first." : "")
+            status = state.showName.map { "Playing · " + $0 } ?? (targets.isEmpty ? "Add lamps on \(controller) first." : "")
         } catch {
-            if !Task.isCancelled { status = "Check Atlas Desktop and pull down to retry." }
+            if !Task.isCancelled { status = "Check \(controller) and pull down to retry." }
         }
     }
 
     private func send(_ request: DesktopRequest) async throws -> DesktopState {
-        guard let key = DesktopClient.savedKey() else { throw LinkError.auth }
-        return try await DesktopClient.send(request, host: host, key: key)
+        guard let key = DesktopClient.savedKey(for: host) else { throw LinkError.auth }
+        return try await DesktopClient.send(request, host: host, key: key, allowFallback: false)
     }
     private func command(_ request: DesktopRequest) async {
         busy = true
         defer { busy = false }
         do { status = try await send(request).message }
-        catch { status = "Check Atlas Desktop before retrying." }
+        catch { status = "Check \(controller) before retrying." }
     }
     private func stopSampling() {
         stream?.cancel()
@@ -211,7 +222,7 @@ struct LightShows: View {
                 if let id { Task { _ = try? await send(DesktopRequest(action: "stopShow", target: id)) } }
             }
             do {
-                guard let key = DesktopClient.savedKey() else { throw LinkError.auth }
+                guard let key = DesktopClient.savedKey(for: host) else { throw LinkError.auth }
                 try await meter.start(file: file)
                 try Task.checkCancellation()
                 guard phase != .background || backgroundMic || file != nil else { return }
@@ -226,13 +237,13 @@ struct LightShows: View {
                     if meter.ended { status = "Playback ended."; return }
                     guard let levels = meter.level() else { status = "Audio interrupted. Restart sync."; return }
                     loudness = levels[0]
-                    let update = DesktopRequest(action: "audioLevel", target: session, level: levels[0], bands: Array(levels.dropFirst()))
-                    let result = try await DesktopClient.send(update, host: host, key: key)
+                    let update = DesktopRequest(action: "audioLevel", target: session, level: levels[0], scene: file == nil ? nil : "Playback", bands: Array(levels.dropFirst()))
+                    let result = try await DesktopClient.send(update, host: host, key: key, allowFallback: false)
                     try Task.checkCancellation()
                     if result.showID != session { status = "Music sync ended."; return }
                 }
-            } catch LinkError.auth { status = file == nil ? "Allow microphone access in Settings and check your PC pairing." : "Check your PC pairing." }
-            catch { if !Task.isCancelled { status = "Check the audio source and Atlas Desktop, then restart sync." } }
+            } catch LinkError.auth { status = file == nil ? "Allow microphone access in Settings and check your \(controller) pairing." : "Check your \(controller) pairing." }
+            catch { if !Task.isCancelled { status = "Check the audio source and \(controller), then restart sync." } }
         }
     }
 
@@ -270,8 +281,8 @@ struct LightShows: View {
                     let result = try await send(DesktopRequest(action: "tvColor", target: id, scene: color))
                     if result.showID != id { status = "TV sync ended."; return }
                 }
-            } catch LinkError.auth { status = "Allow camera access in Settings and check your PC pairing." }
-            catch { if !Task.isCancelled { status = "TV sync interrupted. Check your camera and PC." } }
+            } catch LinkError.auth { status = "Allow camera access in Settings and check your \(controller) pairing." }
+            catch { if !Task.isCancelled { status = "TV sync interrupted. Check your camera and \(controller)." } }
         }
     }
 }

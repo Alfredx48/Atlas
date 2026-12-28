@@ -30,7 +30,7 @@ struct SiriGuide: View {
     var body: some View {
         List {
             Section("Connection") {
-                Text("Siri and widgets follow your Atlas connection. For PC control, unlock your iPhone and keep Atlas running on Windows. Windows scenes require the PC.")
+                Text("Siri and widgets follow your Atlas connection. Unlock your iPhone for remote control. Windows scenes require Atlas Desktop.")
             }
             Section("Say one of these to Siri") {
                 command("Atlas glow", "Turn all bulbs on")
