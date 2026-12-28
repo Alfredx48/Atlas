@@ -58,7 +58,7 @@ struct Home: View {
         TabView(selection: $tab) {
             dashboard.tabItem { Label("Home", systemImage: "house.fill") }.tag(0)
             lights.tabItem { Label("Devices", systemImage: "switch.2") }.tag(1)
-            LightingAssistant(hue: hue, scenes: $scenes).id(host)
+            Intelligence { lightingOpen = true }
                 .tabItem { Label("Intelligence", systemImage: "sparkles") }.tag(2)
             NavigationStack { SceneGallery(hue: hue, scenes: $scenes) }
                 .tabItem { Label("Workspace", systemImage: "square.stack") }.tag(3)

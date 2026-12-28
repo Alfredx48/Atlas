@@ -18,3 +18,8 @@ if __name__=="__main__":
           state={message,controllerKind:"atlas-core",homeAddress,lamps:[],scenes:[],recipes:[]};
         }
 ''')
+    shutil.copy(here/"PrivateChat.cs",windows)
+    insert(windows/"PhoneRemote.cs",'        if (request.Action=="list")', '''        if (request.Action=="privateChat") return State("Private chat") with { ChatText=await PrivateChat.Answer(request.Scene,token) };
+''')
+    server=windows/"PhoneServer.cs"
+    server.write_text(server.read_text().replace('string? ShowID=null);','string? ShowID=null,string? ChatText=null);').replace('request.Action=="preview" ? 130','request.Action is "preview" or "privateChat" ? 130'))
