@@ -120,7 +120,7 @@ struct LightShows: View {
         ["Aurora","Sunset","Prism"] + (isCore ? ["Sunrise","Dusk","Candlelight","Fireplace"] : [])
             + (custom.isEmpty ? [] : ["Custom"])
     }
-    private var sources: [String] { (isCore ? [] : ["PC audio"]) + ["File","Microphone","TV"] }
+    private var sources: [String] { (isCore ? ["Windows Audio","Windows Screen"] : ["PC audio"]) + ["File","Microphone","TV"] }
     private func title(_ name: String) -> String {
         ["Custom":"Assistant colors","File":"Audio file","Microphone":"iPhone mic","TV":"TV camera"][name] ?? name
     }
@@ -133,6 +133,8 @@ struct LightShows: View {
         case "Dusk": return "Fade to a warm 1% glow."
         case "Candlelight": return "A soft, golden flicker."
         case "Fireplace": return "Red and orange flames with deeper flickers."
+        case "Windows Audio": return "Play audio on your PC. Windows sends volume and frequency levels to Atlas Core. No microphone needed."
+        case "Windows Screen": return "Match the primary Windows display. Only its average color goes to Atlas Core. Protected video may appear black."
         case "PC audio": return "Play sound on the PC speakers. For Remote Desktop, choose Play on Remote PC."
         case "File": return "Play a track from Files without using the mic."
         case "Microphone": return "Only sound levels are sent. No audio is saved."
@@ -245,7 +247,7 @@ struct LightShows: View {
             ForEach(names, id: \.self) { name in
                 Button { choose(name) } label: {
                     VStack(spacing: 9) {
-                        if let symbol = ["File":"music.note","TV":"video","PC audio":"desktopcomputer","Microphone":"mic"][name] {
+                        if let symbol = ["Windows Audio":"speaker.wave.3.fill","Windows Screen":"display","File":"music.note","TV":"video","PC audio":"desktopcomputer","Microphone":"mic"][name] {
                             Image(systemName: symbol).frame(height: 18)
                         } else {
                             Capsule().fill(LinearGradient(colors: SyncPalette.colors(name), startPoint: .leading, endPoint: .trailing))
