@@ -3,6 +3,7 @@ import WidgetKit
 import AppIntents
 
 struct LightingAssistant: View {
+    @Environment(\.dismiss) private var closeAssistant
     @ObservedObject var hue: HueController
     @Binding var scenes: [LightScene]
     @AppStorage("desktopAddress") private var host = ""
@@ -66,6 +67,7 @@ struct LightingAssistant: View {
             }
             .navigationTitle("Atlas Intelligence").navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { closeAssistant() }.disabled(working) }
                 ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { typing = false } }
             }
             .interactiveDismissDisabled(working)

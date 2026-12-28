@@ -6,12 +6,19 @@ permissions:
   contents: read
 jobs:
   capture:
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [before, after]
+    runs-on: macos-26-intel
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 32
+      - if: matrix.version == 'before'
+        run: git restore --source 5cd6bc41766ab13dadec2252be58ca541a9c7a7c App Shared Widget project.yml
       - run: |
           sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
           python3 Tests/simulator.py
@@ -23,7 +30,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: simulator
+          name: simulator-${{ matrix.version }}
           path: captures/
       - name: Test grouped command timing
         run: |

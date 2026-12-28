@@ -67,7 +67,7 @@ struct Home: View {
         .fontDesign(.rounded).tint(Color.amber)
         .sensoryFeedback(.selection, trigger: tab)
         .sheet(isPresented: $showTV) { AtlasTVRemote() }
-        .sheet(isPresented: $galleryOpen) { NavigationStack { SceneGallery(hue: hue, scenes: $scenes) } }
+        .sheet(isPresented: $galleryOpen) { NavigationStack { SceneGallery(hue: hue, scenes: $scenes).toolbar { Button("Done") { galleryOpen = false } } } }
         .sheet(isPresented: $lightingOpen) { LightingAssistant(hue: hue, scenes: $scenes).id(host) }
         .sheet(isPresented: $syncOpen) { LightShows(host: host, lamps: nil, palette: nil).id(host) }
         .onAppear { if let saved = try? LightScene.read() { scenes = saved } }

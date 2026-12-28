@@ -10,6 +10,7 @@ struct AtlasTVRemote: View {
     @State private var input = ""
     @State private var confirmOff = false
     @State private var busy = false
+    @State private var sent = 0
     @State private var queue: [String] = []
 
     private var connected: Bool { status == "connected" }
@@ -99,7 +100,7 @@ struct AtlasTVRemote: View {
                 }
             }
             .onDisappear { queue.removeAll() }
-        }.tint(Color.amber).sensoryFeedback(.selection, trigger: busy) { _, next in next }
+        }.tint(Color.amber).sensoryFeedback(.selection, trigger: sent)
     }
 
     private func key(_ command: String, _ symbol: String, _ name: String) -> some View {
@@ -129,6 +130,7 @@ struct AtlasTVRemote: View {
                     let reply = try await DesktopClient.send(DesktopRequest(action: "tvRemote", scene: button),
                                                              host: host, key: key, allowFallback: false)
                     status = reply.tvStatus ?? ""
+                    if button != "status" && connected { sent += 1 }
                     message = reply.message
                     if let value = reply.tvVolume { volume = value }
                     if let flag = reply.tvMuted { muted = flag }

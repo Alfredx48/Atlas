@@ -181,7 +181,7 @@ struct LightShows: View {
             }
             .navigationTitle(lamps == nil ? "Sync" : "Light shows")
             .toolbar {
-                if lamps != nil { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
             .task(id: "\(phase)-\(sessionID ?? "idle")") {
                 guard phase == .active else { return }
