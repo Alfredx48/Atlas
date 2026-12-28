@@ -39,3 +39,39 @@ p.write_text(p.read_text().replace('@State private var stationOpen', '''@State p
     @State private var stationOpen''').replace('.fontDesign(.rounded).tint(Color.amber)', '''.dynamicTypeSize(largeText ? .accessibility5 : .large)
         .fontDesign(.rounded).tint(Color.amber)''').replace('if page < 5 { tab = page }','''largeText = page >= 9
             if largeText { tab = page - 9 } else if page < 5 { tab = page }'''))
+# Exercise unpaired, paired and writing states without any device or model calls.
+p.write_text(p.read_text().replace('largeText = page >= 9','largeText = (9...13).contains(page)').replace('stationOpen = page == 5','stationOpen = page == 5 || page == 14').replace('if page < 5 { tab = page }','''if page < 5 { tab = page }
+            if (15...18).contains(page) { tab = 2 }
+            if page >= 19 { tab = 3 }'''))
+p=Path("App/Station.swift")
+s=p.read_text().replace('    let connect:', '''    private var fixture: Bool { UserDefaults.standard.integer(forKey:"fixture") == 14 }
+    let connect:''').replace('{ DesktopClient.desktopHost.map','{ fixture || (DesktopClient.desktopHost.map').replace('{ DesktopClient.coreHost.map','{ fixture || (DesktopClient.coreHost.map').replace('!= nil } ?? false }','!= nil } ?? false) }')
+p.write_text(s.replace('if paired { run("status") }','if fixture { snapshot = Snapshot(uptime:123,scripts:["Check project"]) }'))
+p=Path("App/Intelligence.swift")
+s=p.read_text().replace('            .onChange(of:brain)', '''            .onReceive(NotificationCenter.default.publisher(for:.init("Fixture"))) { event in
+                let page = event.object as! Int
+                job?.cancel()
+                job = nil
+                error = ""
+                draft = ""
+                turns = []
+                if page == 15 { turns = [Turn(question:"How can I organize my notes?", answer:"Start with a short title. Keep decisions and next steps together.",model:.phone)] }
+                if page == 16 { draft = "Summarize my ideas"; job = Task { try? await Task.sleep(for:.seconds(30)) } }
+                if page == 17 { error = "No reply. Check availability or shorten your message." }
+                if page == 18 { brain = .desktop }
+            }
+            .onChange(of:brain)''')
+p.write_text(s)
+p=Path("App/Workspace.swift")
+s=p.read_text().replace('            .onAppear(perform:reload)','''            .onAppear(perform:reload)
+            .onReceive(NotificationCenter.default.publisher(for:.init("Fixture"))) { event in
+                let page = event.object as! Int
+                let sample = Memo(text:"Weekend project\\nOrganize the desk and label the cables.")
+                if page == 19 { notes = [sample,Memo(text:"Reading list")] }
+                if page >= 20 { editing = sample }
+                if page == 0 { editing = nil }
+            }''').replace('if recording != nil {\n                        Label','if UserDefaults.standard.integer(forKey:"fixture") == 21 {\n                        Label').replace('audio = note.hasAudio }','''let page = UserDefaults.standard.integer(forKey:"fixture")
+                audio = page == 22
+                if page == 23 { tools = true; result = "Organize the desk and label each cable." }
+            }''')
+p.write_text(s)
