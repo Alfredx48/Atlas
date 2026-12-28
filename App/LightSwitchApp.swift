@@ -4,6 +4,7 @@ import WidgetKit
 
 @main
 struct LightSwitchApp: App {
+    @StateObject private var conversation = Conversation()
     @StateObject private var hue = HueController.shared
     @Environment(\.scenePhase) private var phase
     init() {
@@ -13,6 +14,7 @@ struct LightSwitchApp: App {
     }
     var body: some Scene { WindowGroup {
         UnifiedHome(phone: hue)
+            .environmentObject(conversation)
             .preferredColorScheme(.dark).tint(Color.amber)
             .onChange(of: phase, initial: true) { _, next in
                 if next == .active { Task { await ProStore.shared.refresh() } }
@@ -56,7 +58,10 @@ struct Home: View {
 
     @State private var devicesAtRoot = false
     @State private var sceneIdle = true
-    @State private var connectAfterStation = false
+    @State private var connectAfterSheet = false
+    private func finishSheet() {
+        if connectAfterSheet { connectAfterSheet = false; configure() }
+    }
     private var canSwitch: Bool {
         guard !stationOpen, !showTV, !lightingOpen, !galleryOpen, !syncOpen, !showPro else { return false }
         return tab == 0 || (tab == 1 && devicesAtRoot && sceneIdle && editor == nil && editing == nil && removing == nil)
@@ -66,7 +71,7 @@ struct Home: View {
         TabView(selection: $tab) {
             dashboard.tabItem { Label("Home", systemImage: "house.fill") }.tag(0)
             lights.tabItem { Label("Devices", systemImage: "switch.2") }.tag(1)
-            Intelligence { lightingOpen = true }
+            Intelligence(connect: configure) { lightingOpen = true }
                 .tabItem { Label("Intelligence", systemImage: "sparkles") }.tag(2)
             Workspace()
                 .tabItem { Label("Workspace", systemImage: "square.stack") }.tag(3)
@@ -89,12 +94,10 @@ struct Home: View {
                 try? Diagnostics.build.write(to: marker, atomically: true, encoding: .utf8)
             }
         }
-        .sheet(isPresented: $showTV) { AtlasTVRemote() }
-        .sheet(isPresented: $stationOpen, onDismiss: {
-            if connectAfterStation { connectAfterStation = false; configure() }
-        }) { Station { connectAfterStation = true; stationOpen = false } }
-        .sheet(isPresented: $galleryOpen) { NavigationStack { SceneGallery(hue: hue, scenes: $scenes).toolbar { Button("Done") { galleryOpen = false } } } }
-        .sheet(isPresented: $lightingOpen) { LightingAssistant(hue: hue, scenes: $scenes).id(host) }
+        .sheet(isPresented: $showTV, onDismiss: finishSheet) { AtlasTVRemote { connectAfterSheet = true; showTV = false } }
+        .sheet(isPresented: $stationOpen, onDismiss: finishSheet) { Station { connectAfterSheet = true; stationOpen = false } }
+        .sheet(isPresented: $galleryOpen) { NavigationStack { SceneGallery(hue: hue, scenes: $scenes).toolbar { ToolbarItem(placement:.cancellationAction) { Button("Done") { galleryOpen = false } } } } }
+        .sheet(isPresented: $lightingOpen, onDismiss: finishSheet) { LightingAssistant(hue: hue, scenes: $scenes, connect: { connectAfterSheet = true; lightingOpen = false }).id(host) }
         .sheet(isPresented: $syncOpen) { LightShows(host: host, lamps: nil, palette: nil).id(host) }
         .onAppear { if let saved = try? LightScene.read() { scenes = saved } }
     }
@@ -140,7 +143,7 @@ struct Home: View {
                         if !typeSize.isAccessibilitySize { Spacer() }
                         if !hue.bulbs.isEmpty {
                             Button { Task { await refresh() } } label: {
-                                Image(systemName: "arrow.clockwise").font(.title3)
+                                Image(systemName: "arrow.clockwise").font(.system(size:21,weight:.semibold))
                                     .frame(width: 44, height: 44).background(.white.opacity(0.08), in: Circle())
                             }.disabled(hue.busy).opacity(hue.busy ? 0.5 : 1).accessibilityLabel("Refresh all lights")
                         }

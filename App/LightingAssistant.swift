@@ -6,6 +6,7 @@ struct LightingAssistant: View {
     @Environment(\.dismiss) private var closeAssistant
     @ObservedObject var hue: HueController
     @Binding var scenes: [LightScene]
+    let connect: () -> Void
     @AppStorage("desktopAddress") private var host = ""
     @State private var mode = "Command"
     @State private var prompt = ""
@@ -46,12 +47,14 @@ struct LightingAssistant: View {
                     Label("Qwen 3.5 4B on Windows", systemImage: "desktopcomputer")
                     if DesktopClient.desktopHost == nil {
                         Text("Pair Atlas Desktop under Connection for AI requests. Surprise Me works with Atlas Core alone.")
+                        Button("Connection settings",action:connect).disabled(working)
                     } else if lights.isEmpty && !working {
                         Button("Reconnect to controller") { job = Task { await load() } }
                     }
                 } footer: {
                     Text("Your selected controller applies changes immediately. Undo restores the last assistant change.")
                 }
+                .listRowBackground(Color.ink)
                 if !lights.isEmpty {
                     Button { shows = true } label: { Label("Light shows and TV sync", systemImage: "play.rectangle") }.disabled(working)
                     inputs.disabled(working)
@@ -66,7 +69,7 @@ struct LightingAssistant: View {
                 if !message.isEmpty { Section { Text(message).foregroundStyle(Color.amber) } }
             }
             .scrollContentBackground(.hidden).background(Color.midnight)
-            .navigationTitle("Atlas Intelligence").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Lighting assistant").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { closeAssistant() }.disabled(working) }
                 ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { typing = false } }

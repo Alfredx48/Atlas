@@ -13,6 +13,7 @@ struct AtlasTVRemote: View {
     @State private var sent = 0
     @State private var queue: [String] = []
 
+    let connect: () -> Void
     private var connected: Bool { status == "connected" }
 
     var body: some View {
@@ -40,6 +41,10 @@ struct AtlasTVRemote: View {
                         Text("Turn on the TV and accept the connection on its screen. For remote wake, enable Mobile TV On in the TV settings.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
+                    if status == "needsCore" {
+                        Text("Atlas Core is the home hub that connects to your TV.")
+                        Button("Connection settings",action:connect)
+                    } else {
                     VStack(spacing: 14) {
                         HStack {
                             key("BACK","arrow.uturn.backward","Back")
@@ -79,6 +84,7 @@ struct AtlasTVRemote: View {
                     }.disabled(!connected).opacity(connected ? 1 : 0.4)
                     Text("Controls the LG television. Apple TV navigation depends on HDMI-CEC support.")
                         .font(.footnote).foregroundStyle(.secondary)
+                    }
                 }.padding()
             }
             .scrollContentBackground(.hidden).background(Color.midnight)
@@ -116,7 +122,7 @@ struct AtlasTVRemote: View {
     private func submit(_ command: String) {
         guard let host = DesktopClient.coreHost, let key = DesktopClient.savedKey(for: host) else {
             message = "Pair Atlas Core in Connection settings first."
-            status = ""
+            status = "needsCore"
             return
         }
         guard queue.count < 5 else { return }

@@ -23,7 +23,7 @@ struct SceneGallery: View {
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 20) {
-                Text(target != nil ? "Set a scene on this light only." : "Set a scene on all lights, or edit a copy to choose a different color for each lamp.")
+                Text(hue.bulbs.isEmpty ? "Add a light in Devices to apply a scene." : target != nil ? "Set a scene on this light only." : "Set a scene on all lights, or edit a copy to choose a different color for each lamp.")
                     .font(.subheadline).foregroundStyle(.secondary)
                 ForEach(matches) { recipe in
                     card(recipe)
@@ -33,7 +33,6 @@ struct SceneGallery: View {
                 }
             }.padding()
         }
-        .background(Color.midnight)
         .scrollContentBackground(.hidden).background(Color.midnight)
             .navigationTitle("Scene gallery")
         .toolbar {

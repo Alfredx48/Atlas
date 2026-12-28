@@ -51,8 +51,8 @@ struct Workspace: View {
         NavigationStack {
             List {
                 if !error.isEmpty {
-                    Text(error).foregroundStyle(.orange)
-                    Button("Try again",action:reload)
+                    Text(error).foregroundStyle(.orange).listRowBackground(Color.ink)
+                    Button("Try again",action:reload).listRowBackground(Color.ink)
                 } else if notes.isEmpty {
                     Section { OrbitBanner(caption:"Offline notebook",title:"Capture a thought",detail:"Write or record on this iPhone. Share a copy only when you choose.")
                         .listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
@@ -92,7 +92,7 @@ struct Workspace: View {
         do {
             var skipped = 0
             notes = try Memo.read(skipped:&skipped)
-            error = skipped == 0 ? "" : "Couldn’t read \(skipped) saved notes. Files were left in place."
+            error = skipped == 0 ? "" : skipped == 1 ? "One note couldn’t be read. Its file is still in place." : "Couldn’t read \(skipped) saved notes. Files were left in place."
         }
         catch { self.error = "Some notes couldn’t be read. Unlock the phone and retry." }
     }
@@ -116,6 +116,8 @@ private struct NoteDesk: View {
     @State private var saveError = false
     @State private var brain = Brain.phone
     @State private var writing = false
+    @State private var generationID = UUID()
+    @State private var discard = false
     @State private var result = ""
     @State private var previous: String?
     @State private var exporting = false
@@ -132,7 +134,14 @@ private struct NoteDesk: View {
                             if note.text.isEmpty { Text("Write a note…").foregroundStyle(.secondary).padding(6).allowsHitTesting(false) }
                         }
                 } footer: {
-                    if saveError { Text("Save failed. Copy your text before closing.").foregroundStyle(.orange) }
+                    if saveError {
+                        Text("Save failed. Copy your text before closing.").foregroundStyle(.orange)
+                        Button("Close without saving",role:.destructive) { discard = true }
+                            .disabled(recording != nil || asking || writing)
+                            .confirmationDialog("Discard unsaved edits?",isPresented:$discard,titleVisibility:.visible) {
+                                Button("Discard edits",role:.destructive) { saving?.cancel(); dirty = false; dismiss() }
+                            }
+                    }
                     else { Text("Stored on this iPhone") }
                 }
                 Section {
@@ -155,7 +164,7 @@ private struct NoteDesk: View {
                             ProcessingChoice(brain:$brain).disabled(writing)
                             if writing {
                                 ProgressView("Writing on " + brain.rawValue + "…")
-                                Button("Cancel writing") { generation?.cancel() }
+                                Button("Cancel writing") { generationID = UUID(); generation?.cancel(); writing = false }
                             }
                             else {
                                 Button("Summarize text") { transform("Summarize") }.disabled(brain.availability != nil)
@@ -219,7 +228,7 @@ private struct NoteDesk: View {
     private func save() {
         saving?.cancel()
         dirty = false
-        guard !note.trimmed.isEmpty || note.hasAudio || FileManager.default.fileExists(atPath:note.file.path) else { return }
+        guard !note.trimmed.isEmpty || note.hasAudio || FileManager.default.fileExists(atPath:note.file.path) else { saveError = false; return }
         note.modified = Date()
         do { try note.save(); saveError = false } catch { saveError = true }
     }
@@ -230,8 +239,10 @@ private struct NoteDesk: View {
         writing = true
         message = ""
         result = ""
+        let current = UUID()
+        generationID = current
         generation = Task { @MainActor in
-            defer { writing = false }
+            defer { if current == generationID { writing = false } }
             do { let edited = try await brain.answer(operation + " this note. Return only edited text.\n" + note.text)
                 try Task.checkCancellation()
                 result = edited

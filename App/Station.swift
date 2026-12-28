@@ -58,7 +58,7 @@ struct Station: View {
             }.scrollContentBackground(.hidden).background(Color.midnight)
             .navigationTitle("PC controls").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
-            .confirmationDialog(pending ?? "",isPresented: Binding(get:{pending != nil},set:{if !$0 {pending=nil}}),titleVisibility:.visible,presenting:pending) { action in
+            .confirmationDialog(pending.map { $0.hasPrefix("script:") ? String($0.dropFirst(7)) : $0 } ?? "",isPresented: Binding(get:{pending != nil},set:{if !$0 {pending=nil}}),titleVisibility:.visible,presenting:pending) { action in
                 Button(action.hasPrefix("script:") ? "Run script" : action,role:.destructive) {
                     if action.hasPrefix("script:") { run("script",String(action.dropFirst(7))) }
                     else {

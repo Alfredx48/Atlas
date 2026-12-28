@@ -15,7 +15,7 @@ enum Brain: String, CaseIterable, Identifiable {
             }
             return "On-device AI requires iOS 26 or later."
         case .desktop:
-            guard DesktopClient.desktopHost != nil else {
+            guard let host = DesktopClient.desktopHost, DesktopClient.savedKey(for:host) != nil else {
                 return "Pair Atlas Desktop in More → Connection."
             }
             return nil
@@ -65,20 +65,26 @@ struct ProcessingChoice: View {
     }
 }
 
-struct Intelligence: View {
-    private struct Turn: Identifiable {
+@MainActor final class Conversation: ObservableObject {
+    struct Turn: Identifiable {
         let id = UUID()
         let question, answer: String
         let model: Brain
     }
-    @State private var session: AnyObject?
-    @State private var requestID = UUID()
-    @State private var brain = Brain.phone
+    @Published var session: AnyObject?
+    @Published var requestID = UUID()
+    @Published var brain = Brain.phone
+    @Published var draft = ""
+    @Published var turns: [Turn] = []
+    @Published var error = ""
+    @Published var job: Task<Void,Never>?
+    @Published var contextNote = ""
+}
+
+struct Intelligence: View {
+    @EnvironmentObject private var chat: Conversation
     @FocusState private var typing: Bool
-    @State private var draft = ""
-    @State private var turns: [Turn] = []
-    @State private var error = ""
-    @State private var job: Task<Void,Never>?
+    let connect: () -> Void
     let lights: () -> Void
 
     var body: some View {
@@ -86,11 +92,14 @@ struct Intelligence: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment:.leading,spacing:20) {
-                        ProcessingChoice(brain:$brain).disabled(job != nil)
-                        if turns.isEmpty && job == nil {
+                        ProcessingChoice(brain:$chat.brain).disabled(chat.job != nil)
+                        if chat.brain == .desktop && chat.brain.availability != nil {
+                            Button("Connection settings",action:connect)
+                        }
+                        if chat.turns.isEmpty && chat.job == nil {
                             OrbitBanner(caption:"Private session",title:"Ask Atlas",detail:"Ask a question or draft a message. No tools or web access. Switching models starts a fresh chat.")
                         }
-                        ForEach(turns) { turn in
+                        ForEach(chat.turns) { turn in
                             VStack(alignment:.leading,spacing:12) {
                                 Text("You").font(.caption.bold()).foregroundStyle(.secondary)
                                 Text(turn.question).bold()
@@ -98,15 +107,16 @@ struct Intelligence: View {
                                 Text(turn.answer).fontDesign(.default).textSelection(.enabled)
                             }.frame(maxWidth:.infinity,alignment:.leading).padding().background(Color.ink,in:RoundedRectangle(cornerRadius:22))
                         }
-                        if job != nil {
-                            Text(draft).bold()
-                            ProgressView("Thinking on " + brain.rawValue + "…")
+                        if chat.job != nil {
+
+                            ProgressView("Thinking on " + chat.brain.rawValue + "…")
                             Button("Stop",action:stop).frame(minHeight:44)
                         }
-                        if !error.isEmpty { Text(error).foregroundStyle(.orange) }
+                        if !chat.contextNote.isEmpty { Text(chat.contextNote).font(.footnote).foregroundStyle(.secondary) }
+                        if !chat.error.isEmpty { Text(chat.error).foregroundStyle(.orange) }
                         Color.clear.frame(height:1).id("end")
                     }.padding(20)
-                }.onChange(of:job != nil) { proxy.scrollTo("end") }.onChange(of:turns.count) { proxy.scrollTo("end") }
+                }.onChange(of:chat.job != nil) { proxy.scrollTo("end") }.onChange(of:chat.turns.count) { proxy.scrollTo("end") }
             }
             .background(Color.midnight)
             .navigationTitle("Intelligence")
@@ -114,70 +124,74 @@ struct Intelligence: View {
                 ToolbarItemGroup(placement:.keyboard) { Spacer(); Button("Done") { typing = false } }
                 ToolbarItemGroup(placement:.topBarTrailing) {
                 Button(action:lights) { Image(systemName:"lightbulb") }.accessibilityLabel("Lighting assistant")
-                Button("Clear") { turns = []; session = nil; draft = ""; error = "" }.disabled(job != nil || turns.isEmpty && draft.isEmpty)
+                Button("Clear") { chat.turns = []; chat.session = nil; chat.contextNote = ""; chat.draft = ""; chat.error = "" }.disabled(chat.job != nil || chat.turns.isEmpty && chat.draft.isEmpty)
                 }
             }
             .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge:.bottom) {
                 HStack {
-                    TextField("Message Atlas",text:$draft,prompt:Text("Ask").foregroundColor(.white.opacity(0.75)),axis:.vertical)
+                    TextField("Message Atlas",text:$chat.draft,prompt:Text("Ask").foregroundColor(.white.opacity(0.75)),axis:.vertical)
                         .focused($typing).lineLimit(1...6).padding(12).background(Color.midnight,in:RoundedRectangle(cornerRadius:18))
                         .overlay(RoundedRectangle(cornerRadius:18).stroke(.white.opacity(0.34)))
-                        .disabled(job != nil)
+                        .disabled(chat.job != nil)
                     Button(action:send) {
                         Image(systemName:"arrow.up.circle.fill").font(.largeTitle).frame(minWidth:48,minHeight:48)
-                    }.accessibilityLabel("Send to " + brain.rawValue)
-                        .disabled(job != nil || draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || brain.availability != nil)
+                    }.accessibilityLabel("Send to " + chat.brain.rawValue)
+                        .disabled(chat.job != nil || chat.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || chat.brain.availability != nil)
                 }.padding(.horizontal).padding(.vertical,10).background(.ultraThinMaterial,in:RoundedRectangle(cornerRadius:24)).padding(.horizontal,12).padding(.bottom,8)
             }
-            .onChange(of:brain) { turns = []; session = nil; error = "" }
-            .onDisappear { if job != nil { stop() } }
+            .onChange(of:chat.brain) { chat.turns = []; chat.session = nil; chat.contextNote = ""; chat.error = "" }
+            .onDisappear { if chat.job != nil { stop() } }
         }
     }
 
     private func stop() {
-        requestID = UUID()
-        job?.cancel()
-        job = nil
-        session = nil
-        error = "Stopped. Your draft is still here."
+        chat.requestID = UUID()
+        chat.job?.cancel()
+        chat.job = nil
+        chat.session = nil
+        if chat.brain == .phone && !chat.turns.isEmpty { chat.contextNote = "The next reply starts fresh. Earlier messages are for reference." }
+        chat.error = "Stopped. Your draft is still here."
     }
 
     private func send() {
-        guard job == nil else { return }
+        guard chat.job == nil else { return }
         typing = false
-        let prompt = draft.trimmingCharacters(in:.whitespacesAndNewlines)
+        let prompt = chat.draft.trimmingCharacters(in:.whitespacesAndNewlines)
         let id = UUID()
-        requestID = id
-        error = ""
-        job = Task { @MainActor in
-            defer { if requestID == id { job = nil } }
+        chat.requestID = id
+        chat.error = ""
+        chat.job = Task { @MainActor in
+            defer { if chat.requestID == id { chat.job = nil } }
             do {
                 try Task.checkCancellation()
                 let answer: String
-                if brain == .phone, #available(iOS 26.0, *) {
-                    let model = (session as? LanguageModelSession) ?? LanguageModelSession(instructions:"Respond with text only. No web access or actions.")
-                    session = model
+                if chat.brain == .phone, #available(iOS 26.0, *) {
+                    let model = (chat.session as? LanguageModelSession) ?? LanguageModelSession(instructions:"Respond with text only. No web access or actions.")
+                    chat.session = model
                     answer = try await model.respond(to:prompt).content
                 } else {
                     var text = prompt
-                    for turn in turns.reversed() {
-                        let expanded = "User: " + turn.question + "\nAssistant: " + turn.answer + "\nUser: " + text
+                    var included = false
+                    for turn in chat.turns.reversed() {
+                        let expanded = "User: " + turn.question + "\nAssistant: " + turn.answer + (included ? "\n" : "\nUser: ") + text
                         let request = DesktopRequest(action:"privateChat", scene:expanded)
-                        guard expanded.utf16.count <= 4000, try JSONEncoder().encode(request).count <= 4068 else { break }
+                        guard expanded.utf16.count <= 4000, try JSONEncoder().encode(request).count <= 4068 else { chat.contextNote = "Only recent messages fit in this reply."; break }
                         text = expanded
+                        included = true
                     }
-                    answer = try await brain.answer(text)
+                    answer = try await chat.brain.answer(text)
                 }
                 try Task.checkCancellation()
-                guard id == requestID else { return }
-                turns.append(Turn(question:prompt,answer:answer,model:brain))
-                draft = ""
-                AccessibilityNotification.Announcement("Reply ready from " + brain.rawValue).post()
-            } catch {
-                if id == requestID {
-                    session = nil
-                    self.error = (error as? WritingError)?.errorDescription ?? "No reply from \(brain.rawValue). Check availability or shorten your message."
+                guard id == chat.requestID else { return }
+                chat.turns.append(Conversation.Turn(question:prompt,answer:answer,model:chat.brain))
+                chat.draft = ""
+                AccessibilityNotification.Announcement("Reply ready from " + chat.brain.rawValue).post()
+            } catch let failure {
+                if id == chat.requestID {
+                    chat.session = nil
+                    if chat.brain == .phone && !chat.turns.isEmpty { chat.contextNote = "The next reply starts fresh. Earlier messages are for reference." }
+                    chat.error = (failure as? WritingError)?.errorDescription ?? "No reply from \(chat.brain.rawValue). Check availability or shorten your message."
                 }
             }
         }

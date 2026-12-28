@@ -110,7 +110,7 @@ struct ScenesSection: View {
             do { scenes = try LightScene.read() }
             catch { self.error = "Couldn’t read saved scenes." }
         }
-        .sheet(isPresented: $showPro) { ProSheet() }
+        .sheet(isPresented: $showPro, onDismiss: { dashboardVisible = true }) { ProSheet().onAppear { dashboardVisible = false } }
         .sheet(item: $editing, onDismiss: { dashboardVisible = true }) { scene in
             SceneEditor(draft: scene, bulbs: hue.bulbs, scenes: $scenes).onAppear { dashboardVisible = false }
         }

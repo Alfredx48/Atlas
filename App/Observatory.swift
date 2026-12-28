@@ -20,7 +20,6 @@ struct OrbitBanner: View {
                         let r = CGFloat(i) * 27
                         ctx.stroke(Path(ellipseIn: CGRect(x:x-r,y:y-r,width:r*2,height:r*2)), with:.color(.mint.opacity(0.24)),lineWidth:1)
                     }
-                    ctx.fill(Path(ellipseIn: CGRect(x:size.width-20,y:20,width:8,height:8)),with:.color(.mint))
                 }.accessibilityHidden(true)
             }
         }.clipShape(RoundedRectangle(cornerRadius: 28))
@@ -36,7 +35,7 @@ struct Portal: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 16) {
-                Image(systemName: icon).font(.title2).foregroundStyle(Color.amber)
+                Image(systemName: icon).font(.system(size:23)).foregroundStyle(Color.amber)
                     .frame(width: 48,height: 48).background(Color.amber.opacity(0.1),in: Circle())
                 VStack(alignment: .leading,spacing: 4) {
                     Text(title).font(.headline)
