@@ -29,6 +29,12 @@ struct DesktopState: Decodable {
     let homeAddress: String?
     let showName: String?
     let showID: String?
+    struct Monitor: Decodable, Identifiable {
+        let id: String
+        let label: String
+    }
+    var monitors: [Monitor]?
+    var monitorID: String?
     var syncVersion: Int?
     var stepSeconds: Int?
     var syncSettings: SyncSettings?
@@ -53,6 +59,7 @@ struct DesktopRequest: Encodable {
     var assistant: AssistantQuery? = nil
     var bands: [Int]? = nil
     var syncSettings: SyncSettings? = nil
+    var monitorID: String? = nil
 }
 
 enum DesktopClient {

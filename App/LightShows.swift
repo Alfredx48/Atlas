@@ -108,6 +108,8 @@ struct LightShows: View {
 
     @State private var sessionID: String?
     @State private var settings = SyncSettings()
+    @State private var monitors: [DesktopState.Monitor] = []
+    @State private var monitorID = "all"
     @State private var adjustable = false
     @State private var bands = [0,0,0]
     @State private var revision = 0
@@ -134,7 +136,7 @@ struct LightShows: View {
         case "Candlelight": return "A soft, golden flicker."
         case "Fireplace": return "Red and orange flames with deeper flickers."
         case "Windows Audio": return "Play audio on your PC. Windows sends volume and frequency levels to Atlas Core. No microphone needed."
-        case "Windows Screen": return "Match the primary Windows display. Only its average color goes to Atlas Core. Protected video may appear black."
+        case "Windows Screen": return "Choose one display or average all connected displays. Only the average color goes to Atlas Core. Protected video may appear black."
         case "PC audio": return "Play sound on the PC speakers. For Remote Desktop, choose Play on Remote PC."
         case "File": return "Play a track from Files without using the mic."
         case "Microphone": return "Only sound levels are sent. No audio is saved."
@@ -224,6 +226,9 @@ struct LightShows: View {
                             lamps: discovered, live: running, reduceMotion: reduceMotion)
             }
             Text(hint).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
+            if style == "Windows Screen" {
+                monitorPicker
+            }
             if style == "File" {
                 Button(track?.lastPathComponent ?? "Choose audio from Files") { choosingAudio = true }.disabled(busy)
             }
@@ -240,6 +245,35 @@ struct LightShows: View {
             Text(controller + " · " + targets.map(\.name).joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
             if !status.isEmpty { Text(status).font(.footnote).foregroundStyle(Color.amber) }
         }.padding().background(.thinMaterial, in: RoundedRectangle(cornerRadius: 26))
+    }
+
+    private var monitorPicker: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Picker("Monitor", selection: Binding(
+                get: { monitorID },
+                set: { value in
+                    guard !busy, value != monitorID else { return }
+                    monitorID = value
+                    status = ""
+                    if running { start() }
+                }
+            )) {
+                Text("All monitors").tag("all")
+                ForEach(monitors) { display in
+                    Text(display.label).tag(display.id)
+                }
+                if monitorID != "all" && !monitors.contains(where: { $0.id == monitorID }) {
+                    Text("Unavailable monitor").tag(monitorID)
+                }
+            }.pickerStyle(.menu).disabled(busy)
+            if monitors.isEmpty {
+                Text("No displays reported. Check Atlas Sync on Windows and pull down to refresh.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if monitors.first?.id.hasPrefix("remote-") == true {
+                Text("Remote Desktop displays only. Sign in locally and refresh to see physical monitors.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
     }
 
     private func choices(_ names: [String]) -> some View {
@@ -305,6 +339,8 @@ struct LightShows: View {
     private func accept(_ state: DesktopState) {
         discovered = state.lamps
         detectedCore = state.isCore
+        monitors = state.monitors ?? []
+        if state.showName == "Windows Screen" { monitorID = state.monitorID ?? "all" }
         adjustable = (state.syncVersion ?? 0) >= 1
         sessionID = state.showID
         if let name = state.showName {
@@ -391,7 +427,8 @@ struct LightShows: View {
         let request = DesktopRequest(action: "show", target: adjustable ? sessionID : nil, level: seconds, scene: mode,
                                      changes: style == "Custom" ? custom : nil,
                                      assistant: AssistantQuery(mode: "Show", prompt: "", targets: ids),
-                                     syncSettings: adjustable ? settings : nil)
+                                     syncSettings: adjustable ? settings : nil,
+                                     monitorID: mode == "Windows Screen" ? monitorID : nil)
         update?.cancel()
         update = nil
         releaseSource()
