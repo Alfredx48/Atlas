@@ -5,7 +5,7 @@ final class Screens: XCTestCase {
     @MainActor func testScreens() async throws {
         try await Task.sleep(for:.seconds(2))
         let window = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow)
-        let names = ["Home","Devices","Intelligence","Workspace","More","PC","TV","Scenes","Assistant","HomeAX","DevicesAX","IntelligenceAX","WorkspaceAX","MoreAX","Paired","Chat","Thinking","Error","Unavailable","Notes","Editor","Recording","Playback","Rewrite"]
+        let names = ["Home","Devices","Intelligence","Workspace","More","PC","TV","Scenes","Assistant","HomeAX","DevicesAX","IntelligenceAX","WorkspaceAX","MoreAX","Paired","Chat","Thinking","Error","Unavailable","Notes","Editor","Recording","Playback","Rewrite","Sync"]
         for (index,name) in names.enumerated() {
             UserDefaults.standard.set(index,forKey:"fixture")
             NotificationCenter.default.post(name:.init("Review"),object:index)

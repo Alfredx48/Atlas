@@ -1,0 +1,15 @@
+var skip=0
+let original=Memo(text:"Title\nBody")
+try original.save()
+let fetched=try Memo.read(skipped:&skip)
+precondition(fetched == [original] && skip == 0)
+try Data([255]).write(to:Memo.folder.appending(path:"bad.json"))
+let after=try Memo.read(skipped:&skip)
+precondition(after == [original] && skip == 1)
+precondition(Memo(text:"   ").title == "Untitled")
+var edit=original
+edit.text = "Replacement"
+try edit.save()
+let revised=try Memo.read(skipped:&skip)
+precondition(revised == [edit])
+print("Offline creation, read, update, whitespace and corrupt-file recovery passed")

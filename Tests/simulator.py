@@ -42,25 +42,26 @@ p.write_text(p.read_text().replace('@State private var stationOpen', '''@State p
 # Exercise unpaired, paired and writing states without any device or model calls.
 p.write_text(p.read_text().replace('largeText = page >= 9','largeText = (9...13).contains(page)').replace('stationOpen = page == 5','stationOpen = page == 5 || page == 14').replace('if page < 5 { tab = page }','''if page < 5 { tab = page }
             if (15...18).contains(page) { tab = 2 }
-            if page >= 19 { tab = 3 }'''))
+            if (19...23).contains(page) { tab = 3 }
+            syncOpen = page == 24'''))
 p=Path("App/Station.swift")
 s=p.read_text().replace('    let connect:', '''    private var fixture: Bool { UserDefaults.standard.integer(forKey:"fixture") == 14 }
     let connect:''').replace('{ DesktopClient.desktopHost.map','{ fixture || (DesktopClient.desktopHost.map').replace('{ DesktopClient.coreHost.map','{ fixture || (DesktopClient.coreHost.map').replace('!= nil } ?? false }','!= nil } ?? false) }')
 p.write_text(s.replace('if paired { run("status") }','if fixture { snapshot = Snapshot(uptime:123,scripts:["Check project"]) }'))
 p=Path("App/Intelligence.swift")
-s=p.read_text().replace('            .onChange(of:brain)', '''            .onReceive(NotificationCenter.default.publisher(for:.init("Fixture"))) { event in
+s=p.read_text().replace('            .onChange(of:chat.brain)', '''            .onReceive(NotificationCenter.default.publisher(for:.init("Fixture"))) { event in
                 let page = event.object as! Int
-                job?.cancel()
-                job = nil
-                error = ""
-                draft = ""
-                turns = []
-                if page == 15 { turns = [Turn(question:"How can I organize my notes?", answer:"Start with a short title. Keep decisions and next steps together.",model:.phone)] }
-                if page == 16 { draft = "Summarize my ideas"; job = Task { try? await Task.sleep(for:.seconds(30)) } }
-                if page == 17 { error = "No reply. Check availability or shorten your message." }
-                if page == 18 { brain = .desktop }
+                chat.job?.cancel()
+                chat.job = nil
+                chat.error = ""
+                chat.draft = ""
+                chat.turns = []
+                if page == 15 { chat.turns = [Conversation.Turn(question:"How can I organize my notes?", answer:"Start with a short title. Keep decisions and next steps together.",model:.phone)] }
+                if page == 16 { chat.draft = "Summarize my ideas"; chat.job = Task { try? await Task.sleep(for:.seconds(30)) } }
+                if page == 17 { chat.error = "No reply. Check availability or shorten your message." }
+                if page == 18 { chat.brain = .desktop }
             }
-            .onChange(of:brain)''')
+            .onChange(of:chat.brain)''')
 p.write_text(s)
 p=Path("App/Workspace.swift")
 s=p.read_text().replace('            .onAppear(perform:reload)','''            .onAppear(perform:reload)
@@ -68,10 +69,34 @@ s=p.read_text().replace('            .onAppear(perform:reload)','''            .
                 let page = event.object as! Int
                 let sample = Memo(text:"Weekend project\\nOrganize the desk and label the cables.")
                 if page == 19 { notes = [sample,Memo(text:"Reading list")] }
-                if page >= 20 { editing = sample }
+                if (20...23).contains(page) { editing = sample }
                 if page == 0 { editing = nil }
             }''').replace('if recording != nil {\n                        Label','if UserDefaults.standard.integer(forKey:"fixture") == 21 {\n                        Label').replace('audio = note.hasAudio }','''let page = UserDefaults.standard.integer(forKey:"fixture")
                 audio = page == 22
                 if page == 23 { tools = true; result = "Organize the desk and label each cable." }
             }''')
 p.write_text(s)
+
+p=Path("App/LightSwitchApp.swift")
+s=p.read_text().replace('@StateObject private var conversation', '''@State private var accessibilityCapture = false
+    @StateObject private var conversation''').replace('.environmentObject(conversation)', '''.environmentObject(conversation)
+            .dynamicTypeSize(accessibilityCapture ? .accessibility5 : .large)
+            .onReceive(NotificationCenter.default.publisher(for:.init("Review"))) { event in
+                accessibilityCapture = (9...13).contains(event.object as! Int)
+            }''')
+p.write_text(s)
+# Exercise the shipping data model in an isolated simulator directory.
+p=Path("Tests/Screens.swift")
+model=Path("App/Workspace.swift").read_text().split("struct Memo:",1)[1].split("struct NoteExport",1)[0]
+model=model.replace("URL.applicationSupportDirectory","FileManager.default.temporaryDirectory.appending(path: testFolder)")
+checks=Path("Tests/NotebookChecks.txt").read_text()
+p.write_text(p.read_text()+"""
+private let testFolder = UUID().uuidString
+private struct Memo:"""+model+"""
+extension Screens {
+    func testOfflineNotes() throws {
+        defer { try? FileManager.default.removeItem(at:Memo.folder) }
+"""+checks+"""
+    }
+}
+""")
