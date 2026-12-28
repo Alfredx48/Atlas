@@ -47,7 +47,7 @@ p.write_text(p.read_text().replace('largeText = page >= 9','largeText = (9...13)
 p=Path("App/Station.swift")
 s=p.read_text().replace('    let connect:', '''    private var fixture: Bool { UserDefaults.standard.integer(forKey:"fixture") == 14 }
     let connect:''').replace('{ DesktopClient.desktopHost.map','{ fixture || (DesktopClient.desktopHost.map').replace('{ DesktopClient.coreHost.map','{ fixture || (DesktopClient.coreHost.map').replace('!= nil } ?? false }','!= nil } ?? false) }')
-p.write_text(s.replace('if paired { run("status") }','if fixture { snapshot = Snapshot(uptime:123,scripts:["Check project"]) }'))
+p.write_text(s.replace('guard phase == .active, paired else { return }','if fixture { snapshot = Snapshot(uptime:123,scripts:["Check project"]); return }; return'))
 p=Path("App/Intelligence.swift")
 s=p.read_text().replace('            .onChange(of:chat.brain)', '''            .onReceive(NotificationCenter.default.publisher(for:.init("Fixture"))) { event in
                 let page = event.object as! Int
