@@ -34,6 +34,7 @@ struct Home: View {
     @Environment(\.scenePhase) private var phase
     @State private var refreshedOnEntry = false
     @State private var pendingPower: PowerAction?
+    @State private var showTV = false
     @State private var showPro = false
     @ObservedObject private var store = ProStore.shared
     @State private var editor: EditorTarget?
@@ -70,6 +71,7 @@ struct Home: View {
                 .tabItem { Label("Settings", systemImage: "gearshape.fill") }.tag(4)
         }
         .tint(Color.amber)
+        .sheet(isPresented: $showTV) { AtlasTVRemote() }
         .onAppear { if let saved = try? LightScene.read() { scenes = saved } }
     }
 
@@ -87,6 +89,10 @@ struct Home: View {
                             }.disabled(hue.busy || hue.draining).accessibilityHint("Choose a connection")
                         }
                         Spacer()
+                        Button { showTV = true } label: {
+                            Image(systemName: "tv").font(.title3)
+                                .frame(width: 44, height: 44).background(.white.opacity(0.08), in: Circle())
+                        }.accessibilityLabel("TV remote")
                         if !hue.bulbs.isEmpty {
                             Button { Task { await refresh() } } label: {
                                 Image(systemName: "arrow.clockwise").font(.title3)

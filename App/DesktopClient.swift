@@ -34,6 +34,10 @@ struct DesktopState: Decodable {
         let label: String
     }
     var monitors: [Monitor]?
+    var tvStatus: String?
+    var tvInput: String?
+    var tvVolume: Int?
+    var tvMuted: Bool?
     var monitorID: String?
     var syncVersion: Int?
     var stepSeconds: Int?
