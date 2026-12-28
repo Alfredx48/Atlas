@@ -36,7 +36,7 @@ struct AtlasTVRemote: View {
                         .disabled((!connected && status != "offline") || busy)
                     }.padding().background(Color.ink, in: RoundedRectangle(cornerRadius: 22))
                     if status == "unpaired" || status == "offline" {
-                        Button("Pair with LG TV") { submit("pair") }.buttonStyle(.borderedProminent)
+                        Button("Pair with LG TV") { submit("pair") }.buttonStyle(.borderedProminent).foregroundStyle(Color.ink)
                         Text("Turn on the TV and accept the connection on its screen. For remote wake, enable Mobile TV On in the TV settings.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }

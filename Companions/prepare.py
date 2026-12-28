@@ -22,4 +22,7 @@ if __name__=="__main__":
     insert(windows/"PhoneRemote.cs",'        if (request.Action=="list")', '''        if (request.Action=="privateChat") return State("Private chat") with { ChatText=await PrivateChat.Answer(request.Scene,token) };
 ''')
     server=windows/"PhoneServer.cs"
-    server.write_text(server.read_text().replace('string? ShowID=null);','string? ShowID=null,string? ChatText=null);').replace('request.Action=="preview" ? 130','request.Action is "preview" or "privateChat" ? 130'))
+    updated=(server.read_text().replace('string? ShowID=null);','string? ShowID=null,string? ChatText=null);').replace('request.Action=="preview" ? 130','request.Action is "preview" or "privateChat" ? 130'))
+    if "string? ChatText=null" not in updated or 'or "privateChat" ? 130' not in updated:
+        raise ValueError("Incompatible phone server")
+    server.write_text(updated)

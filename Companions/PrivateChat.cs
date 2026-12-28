@@ -15,10 +15,11 @@ static class PrivateChat
             using var response=await Client.PostAsJsonAsync("http://127.0.0.1:11434/api/generate",new {
                 model="qwen3.5:4b",stream=false,think=false,prompt,
                 system="Answer or edit text only. You cannot run commands or access devices.",
-                options=new { num_predict=768 }
+                options=new { num_predict=2048, stop=new[]{"\nUser:"} }
             },token);
             response.EnsureSuccessStatusCode();
             var json=await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken:token);
+            if(json.TryGetProperty("done_reason",out var reason) && reason.GetString()=="length") return null;
             return json.GetProperty("response").GetString();
         } catch(Exception) { return null; }
     }

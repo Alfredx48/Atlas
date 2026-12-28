@@ -1,6 +1,9 @@
 import SwiftUI
 
 struct Station: View {
+    let connect: () -> Void
+    private var paired: Bool { DesktopClient.desktopHost.map { DesktopClient.savedKey(for:$0) != nil } ?? false }
+    private var core: Bool { DesktopClient.coreHost.map { DesktopClient.savedKey(for:$0) != nil } ?? false }
     struct Snapshot: Decodable {
         let uptime: Int
         let scripts: [String]
@@ -17,17 +20,27 @@ struct Station: View {
     var body: some View {
         NavigationStack {
             List {
-                OrbitBanner(caption: "Atlas Desktop", title: "Workstation", detail: snapshot.map { "Last check · Up for \($0.uptime / 60) h \($0.uptime % 60) min" } ?? "No current reading")
+                Section {
+                    OrbitBanner(caption: "Atlas Desktop", title: "Workstation", detail: snapshot.map { "Last check · Up for \($0.uptime / 60) h \($0.uptime % 60) min" } ?? "No current reading")
                     .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                }
+                if !paired || !core {
+                    Section {
+                        Text(!paired ? "Pair Atlas Desktop to use PC controls." : "Pair Core to wake this PC remotely.")
+                        Button("Connection settings",action:connect)
+                    }.listRowBackground(Color.ink)
+                }
                 if busy { ProgressView(preparing ? "Waiting for Windows…" : "Contacting controller…") }
                 if !message.isEmpty { Text(message).accessibilityLabel("PC status. " + message) }
                 Group {
-                    Section("Session") {
+                    if paired || core { Section("Session") {
+                        if paired {
                         Button { run("coding") } label: { Label("Start Coding", systemImage: "chevron.left.forwardslash.chevron.right") }
                         Button { run("status") } label: { Label("Check status", systemImage: "arrow.clockwise") }
-                        Button { run("wake") } label: { Label("Wake PC", systemImage: "sunrise") }
-                        Button { run("lock") } label: { Label("Lock", systemImage: "lock") }
-                    }
+                        }
+                        if core { Button { run("wake") } label: { Label("Wake PC", systemImage: "sunrise") } }
+                        if paired { Button { run("lock") } label: { Label("Lock", systemImage: "lock") } }
+                    } }
                     if let snapshot {
                         Section("Approved scripts") {
                             if snapshot.scripts.isEmpty { Text("Approve scripts on your desktop to list them here.").foregroundStyle(.secondary) }
@@ -36,29 +49,29 @@ struct Station: View {
                             }
                         }
                     }
-                    Section("Power") {
+                    if paired { Section("Power") {
                         ForEach(["Sleep","Restart","Shut down"],id: \.self) { action in
                             Button(action,role: .destructive) { pending = action }
                         }
-                    }
-                }.disabled(busy)
+                    } }
+                }.listRowBackground(Color.ink).disabled(busy)
             }.scrollContentBackground(.hidden).background(Color.midnight)
             .navigationTitle("PC controls").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
             .confirmationDialog(pending ?? "",isPresented: Binding(get:{pending != nil},set:{if !$0 {pending=nil}}),titleVisibility:.visible,presenting:pending) { action in
-                Button("Confirm",role:.destructive) {
+                Button(action.hasPrefix("script:") ? "Run script" : action,role:.destructive) {
                     if action.hasPrefix("script:") { run("script",String(action.dropFirst(7))) }
                     else {
                         let name = action == "Shut down" ? "shutdown" : action.lowercased()
                         run(name,"confirm-" + name)
                     }
                 }
-            } message: { _ in Text("Run this action on your paired PC? Unsaved work may be interrupted.") }
+            } message: { action in Text(action.hasPrefix("script:") ? "Run this approved script on the paired PC?" : "Unsaved work may be interrupted.") }
             .alert("Desktop unavailable",isPresented:$wakeOffer) {
                 Button("Wake and open T3 Code") { run("prepare") }
                 Button("Cancel",role:.cancel) {}
             } message: { Text("Atlas Core can send a wake packet and wait up to a minute for Atlas Desktop. Windows must have a signed-in session.") }
-            .onAppear { run("status") }
+            .onAppear { if paired { run("status") } }
             .onDisappear { job?.cancel() }
         }
     }
@@ -81,10 +94,11 @@ struct Station: View {
             do {
                 var action = command
                 if command == "prepare" {
-                    guard DesktopClient.desktopHost != nil else { throw LinkError.auth }
+                    guard paired && core else { throw LinkError.auth }
                     message = try await request("wake")
                     guard message.hasPrefix("Wake packet sent") else { return }
                     preparing = true
+                    snapshot = nil
                     let deadline = Date.now.addingTimeInterval(60)
                     while Date.now < deadline {
                         try await Task.sleep(for: .seconds(3))
@@ -93,19 +107,20 @@ struct Station: View {
                             break
                         }
                     }
-                    guard snapshot != nil, Date.now < deadline else { message = "Windows hasn’t reconnected. Check sign-in."; return }
+                    guard snapshot != nil else { message = "Windows hasn’t reconnected. Check sign-in."; return }
                     action = "coding"
                 }
                 let reply = try await request(action,target)
                 if action == "status" {
-                    snapshot = try JSONDecoder().decode(Snapshot.self,from:Data(reply.utf8))
+                    snapshot = try? JSONDecoder().decode(Snapshot.self,from:Data(reply.utf8))
+                    if snapshot == nil { message = "Check Atlas Desktop version and approved script configuration." }
                 } else { message = reply }
             } catch LinkError.auth {
                 message = "Pair the desktop for controls and Atlas Core for wake in More → Connection."
             } catch {
                 snapshot = nil
                 message = "No response. Check Tailscale and the companion version. Verify PC state before retrying."
-                wakeOffer = command == "coding" && !Task.isCancelled
+                wakeOffer = core && command == "coding" && !Task.isCancelled
             }
         }
     }

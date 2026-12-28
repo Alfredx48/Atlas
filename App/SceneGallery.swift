@@ -111,7 +111,7 @@ struct SceneGallery: View {
                     } label: {
                         Text(applying && selected == recipe.id ? "Setting…" : "Set once")
                             .frame(maxWidth: .infinity)
-                    }.buttonStyle(.borderedProminent)
+                    }.buttonStyle(.borderedProminent).foregroundStyle(Color.ink)
                     if target == nil {
                     Button {
                         guard ProAccess.canSave(count: scenes.count, existing: false, isPro: store.isPro) else {
@@ -131,7 +131,7 @@ struct SceneGallery: View {
                     }
                 }.controlSize(.large)
             }.padding([.horizontal,.bottom]).padding(.top, 4)
-                .disabled(hue.busy || applying)
+                .disabled(hue.busy || applying || hue.bulbs.isEmpty)
         }
         .background(Color.ink)
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))

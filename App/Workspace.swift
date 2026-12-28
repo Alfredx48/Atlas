@@ -6,7 +6,8 @@ struct Memo: Codable, Identifiable, Hashable {
     var id = UUID()
     var text = ""
     var modified = Date()
-    var title: String { String(text.split(separator:"\n").first?.prefix(64) ?? "Voice note") }
+    var trimmed: String { text.trimmingCharacters(in:.whitespacesAndNewlines) }
+    var title: String { trimmed.isEmpty ? (hasAudio ? "Voice note" : "Untitled") : String(trimmed.prefix(64).prefix(while: { !$0.isNewline })) }
     static var folder: URL { URL.applicationSupportDirectory.appending(path:"Notebook",directoryHint:.isDirectory) }
     var file: URL { Self.folder.appending(path:id.uuidString+".json") }
     var audio: URL { Self.folder.appending(path:id.uuidString+".m4a") }
@@ -15,11 +16,17 @@ struct Memo: Codable, Identifiable, Hashable {
         try FileManager.default.createDirectory(at:Self.folder,withIntermediateDirectories:true)
         try JSONEncoder().encode(self).write(to:file,options:[.atomic,.completeFileProtection])
     }
-    static func read() throws -> [Memo] {
+    static func read(skipped: inout Int) throws -> [Memo] {
         try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
         return try FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil)
             .filter { $0.pathExtension == "json" }
-            .map { try JSONDecoder().decode(Self.self,from:Data(contentsOf:$0)) }
+            .compactMap { url -> Memo? in
+                guard let note = try? JSONDecoder().decode(Self.self,from:Data(contentsOf:url)), note.file.lastPathComponent == url.lastPathComponent else {
+                    skipped += 1
+                    return nil
+                }
+                return note
+            }
             .sorted { $0.modified > $1.modified }
     }
 }
@@ -47,9 +54,11 @@ struct Workspace: View {
                     Text(error).foregroundStyle(.orange)
                     Button("Try again",action:reload)
                 } else if notes.isEmpty {
-                    OrbitBanner(caption:"Offline notebook",title:"Capture a thought",detail:"Write or record on this iPhone. Share a copy only when you choose.")
-                        .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-                    Button { editing = Memo() } label: { Label("Create first note",systemImage:"square.and.pencil") }
+                    Section { OrbitBanner(caption:"Offline notebook",title:"Capture a thought",detail:"Write or record on this iPhone. Share a copy only when you choose.")
+                        .listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
+                    Section {
+                        Button { editing = Memo() } label: { Label("Create first note",systemImage:"square.and.pencil").frame(minHeight:44) }
+                    }.listRowBackground(Color.ink)
                 } else if matches.isEmpty { ContentUnavailableView.search(text:search) }
                 ForEach(matches) { note in
                     Button { editing = note } label: {
@@ -80,7 +89,11 @@ struct Workspace: View {
         }
     }
     private func reload() {
-        do { notes = try Memo.read(); error = "" }
+        do {
+            var skipped = 0
+            notes = try Memo.read(skipped:&skipped)
+            error = skipped == 0 ? "" : "Couldn’t read \(skipped) saved notes. Files were left in place."
+        }
         catch { self.error = "Some notes couldn’t be read. Unlock the phone and retry." }
     }
 }
@@ -89,6 +102,12 @@ private struct NoteDesk: View {
     @Environment(\.dismiss) var dismiss
     @Environment(\.scenePhase) var phase
     @State var note: Memo
+    @State private var saving: Task<Void,Never>?
+    @State private var generation: Task<Void,Never>?
+    @State private var dirty = false
+    @State private var removeAudio = false
+    @State private var started = Date()
+    @FocusState private var focused: Bool
     @State private var recording: AVAudioRecorder?
     @State private var player: AVAudioPlayer?
     @State private var audio = false
@@ -105,36 +124,46 @@ private struct NoteDesk: View {
     var body: some View {
         NavigationStack {
             Form {
+                Group {
                 Section {
-                    TextEditor(text:$note.text).font(.body).fontDesign(.default).frame(minHeight:220)
-                        .accessibilityLabel("Note text").disabled(writing)
+                    TextEditor(text:Binding(get:{ note.text },set:{ value in previous = nil; note.text = value })).font(.body).fontDesign(.default).frame(minHeight:220)
+                        .accessibilityLabel("Note text").disabled(writing).focused($focused)
+                        .overlay(alignment:.topLeading) {
+                            if note.text.isEmpty { Text("Write a note…").foregroundStyle(.secondary).padding(6).allowsHitTesting(false) }
+                        }
                 } footer: {
                     if saveError { Text("Save failed. Copy your text before closing.").foregroundStyle(.orange) }
                     else { Text("Stored on this iPhone") }
                 }
                 Section {
                     if recording != nil {
+                        Label("Recording",systemImage:"record.circle").foregroundStyle(.red)
+                        Text(started,style:.timer).monospacedDigit()
                         Button("Stop recording",role:.destructive) { stop() }
                     } else if audio {
                         Button { play() } label: { Label(player == nil ? "Play voice note" : "Stop playback",systemImage:player == nil ? "play.fill" : "stop.fill") }
+                        Button("Delete recording",role:.destructive) { removeAudio = true }
                         ShareLink(item:note.audio) { Label("Share recording",systemImage:"square.and.arrow.up") }
                     } else {
                         Button { record() } label: { Label("Record voice note",systemImage:"mic") }.disabled(asking)
                     }
-                    if !message.isEmpty { Text(message).foregroundStyle(.orange) }
+
                 }
-                if !note.text.isEmpty {
+                if !note.trimmed.isEmpty {
                     Section {
                         DisclosureGroup("Writing tools",isExpanded:$tools) {
                             ProcessingChoice(brain:$brain).disabled(writing)
-                            if writing { ProgressView("Writing on " + brain.rawValue + "…") }
+                            if writing {
+                                ProgressView("Writing on " + brain.rawValue + "…")
+                                Button("Cancel writing") { generation?.cancel() }
+                            }
                             else {
                                 Button("Summarize text") { transform("Summarize") }.disabled(brain.availability != nil)
                                 Button("Rewrite clearly") { transform("Rewrite clearly") }.disabled(brain.availability != nil)
                             }
                             if !result.isEmpty {
                                 Text(result).textSelection(.enabled)
-                                Button("Replace text") { previous = note.text; note.text = result; result = "" }
+                                Button("Replace text") { if previous == nil { previous = note.text }; note.text = result; result = "" }
                                 Button("Discard suggestion") { result = "" }
                             }
                             if let previous { Button("Undo replacement") { note.text = previous; self.previous = nil } }
@@ -144,35 +173,70 @@ private struct NoteDesk: View {
                         Button { exporting = true } label: { Label("Export text",systemImage:"square.and.arrow.up") }
                     } footer: { Text("For Google Drive, sign in to Drive and enable it in Files. Choose Drive when exporting.") }
                 }
+                }.listRowBackground(Color.ink)
             }.scrollContentBackground(.hidden).background(Color.midnight)
+            .scrollDismissesKeyboard(.interactively)
+            .confirmationDialog("Delete this recording?",isPresented:$removeAudio,titleVisibility:.visible) {
+                Button("Delete recording",role:.destructive) {
+                    stop()
+                    do { try FileManager.default.removeItem(at:note.audio); audio = false; save() }
+                    catch { message = "Couldn’t delete this recording." }
+                }
+            }
+            .safeAreaInset(edge:.bottom) {
+                if !message.isEmpty { Text(message).foregroundStyle(.orange).padding().background(.regularMaterial) }
+            }
             .navigationTitle("Note").navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Done") { stop(); save(); if !saveError { dismiss() } }.disabled(asking) }
-            .interactiveDismissDisabled(saveError || recording != nil || asking)
-            .fileExporter(isPresented:$exporting,document:NoteExport(note.text),contentType:.plainText,defaultFilename:"Atlas note") { outcome in
+            .toolbar {
+                ToolbarItemGroup(placement:.keyboard) { Spacer(); Button("Hide keyboard") { focused = false } }
+                ToolbarItem(placement:.confirmationAction) {
+                    Button("Done") { stop(); if dirty || saveError { save() }; if !saveError { dismiss() } }.disabled(asking || writing)
+                }
+            }
+            .interactiveDismissDisabled(saveError || recording != nil || asking || writing || dirty)
+            .fileExporter(isPresented:$exporting,document:NoteExport(note.text),contentType:.plainText,defaultFilename:note.title.replacingOccurrences(of:"/",with:"-")) { outcome in
                 if case .failure = outcome { message = "Export failed. Your original is still here." }
             }
             .onAppear { audio = note.hasAudio }
-            .onChange(of:note.text) { result = ""; save() }
+            .onChange(of:note.text) {
+                dirty = true
+                result = ""
+                saving?.cancel()
+                saving = Task { @MainActor in
+                    do { try await Task.sleep(for:.milliseconds(350)) } catch { return }
+                    save()
+                }
+            }
             .onChange(of:brain) { result = "" }
-            .onChange(of:phase) { if phase == .background { stop() } }
-            .onDisappear { stop() }
+            .onChange(of:phase) { if phase == .background { stop(); if dirty { save() } } }
+            .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.interruptionNotification)) { _ in
+                if recording != nil || player != nil { stop(); message = "Audio interrupted." }
+            }
+            .onDisappear { generation?.cancel(); stop(); if dirty { save() } }
         }
     }
 
     private func save() {
-        guard !note.text.isEmpty || note.hasAudio || FileManager.default.fileExists(atPath:note.file.path) else { return }
+        saving?.cancel()
+        dirty = false
+        guard !note.trimmed.isEmpty || note.hasAudio || FileManager.default.fileExists(atPath:note.file.path) else { return }
         note.modified = Date()
         do { try note.save(); saveError = false } catch { saveError = true }
     }
 
     private func transform(_ operation: String) {
+        guard !writing else { return }
+        focused = false
         writing = true
         message = ""
         result = ""
-        Task { @MainActor in
+        generation = Task { @MainActor in
             defer { writing = false }
-            do { result = try await brain.answer(operation + " this note. Return only edited text.\n" + note.text) }
-            catch { message = (error as? WritingError)?.errorDescription ?? "No suggestion available. Try a shorter note." }
+            do { let edited = try await brain.answer(operation + " this note. Return only edited text.\n" + note.text)
+                try Task.checkCancellation()
+                result = edited
+            }
+            catch { if Task.isCancelled { return }; message = (error as? WritingError)?.errorDescription ?? "No suggestion available. Try a shorter note." }
         }
     }
 
@@ -190,10 +254,13 @@ private struct NoteDesk: View {
                 try session.setActive(true)
                 let recorder = try AVAudioRecorder(url:note.audio,settings:[AVFormatIDKey:kAudioFormatMPEG4AAC,AVSampleRateKey:44100,AVNumberOfChannelsKey:1])
                 guard recorder.record() else { throw CocoaError(.fileWriteUnknown) }
+                try FileManager.default.setAttributes([.protectionKey:FileProtectionType.complete],ofItemAtPath:note.audio.path)
+                started = Date()
                 recording = recorder
                 save()
             } catch {
                 try? AVAudioSession.sharedInstance().setActive(false)
+                try? FileManager.default.removeItem(at:note.audio)
                 message = "Couldn’t start recording."
             }
         }
@@ -207,20 +274,26 @@ private struct NoteDesk: View {
             save()
             try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
         }
-        player?.stop()
+        if player != nil {
+            player?.stop()
+            try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
+        }
         player = nil
     }
 
     private func play() {
         if player != nil { stop(); return }
         do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback)
+            try session.setActive(true)
             let clip = try AVAudioPlayer(contentsOf:note.audio)
             guard clip.play() else { throw CocoaError(.fileReadUnknown) }
             player = clip
             Task { @MainActor in
                 while player === clip && clip.isPlaying { try? await Task.sleep(for:.milliseconds(250)) }
-                if player === clip { player = nil }
+                if player === clip { stop() }
             }
-        } catch { message = "Can’t play this recording." }
+        } catch { try? AVAudioSession.sharedInstance().setActive(false); message = "Can’t play this recording." }
     }
 }

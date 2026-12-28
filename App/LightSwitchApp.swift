@@ -54,6 +54,14 @@ struct Home: View {
     @State private var galleryOpen = false
     @State private var lightingOpen = false
 
+    @State private var devicesAtRoot = false
+    @State private var sceneIdle = true
+    @State private var connectAfterStation = false
+    private var canSwitch: Bool {
+        guard !stationOpen, !showTV, !lightingOpen, !galleryOpen, !syncOpen, !showPro else { return false }
+        return tab == 0 || (tab == 1 && devicesAtRoot && sceneIdle && editor == nil && editing == nil && removing == nil)
+    }
+
     var body: some View {
         TabView(selection: $tab) {
             dashboard.tabItem { Label("Home", systemImage: "house.fill") }.tag(0)
@@ -66,13 +74,25 @@ struct Home: View {
                 .tabItem { Label("More", systemImage: "ellipsis.circle") }.tag(4)
         }
         .fontDesign(.rounded).tint(Color.amber)
-        .onChange(of:tab, initial:true) { dashboardVisible = tab == 0 || tab == 1 }
-        .onChange(of:stationOpen || showTV || lightingOpen || galleryOpen || syncOpen) { _, shown in
-            dashboardVisible = !shown && (tab == 0 || tab == 1)
-        }
+        .onChange(of: canSwitch, initial:true) { dashboardVisible = canSwitch }
         .sensoryFeedback(.selection, trigger: tab)
+        .sheet(isPresented: $showPro) { ProSheet() }
+        .task(id: phase) {
+            guard !hue.throughPC, phase == .active, !refreshedOnEntry else { return }
+            refreshedOnEntry = true
+            await refresh()
+        }
+        .task {
+            if let marker = Diagnostics.directory?.appendingPathComponent("artwork-build"),
+               (try? String(contentsOf: marker, encoding: .utf8)) != Diagnostics.build {
+                WidgetCenter.shared.reloadTimelines(ofKind: "LightSwitch")
+                try? Diagnostics.build.write(to: marker, atomically: true, encoding: .utf8)
+            }
+        }
         .sheet(isPresented: $showTV) { AtlasTVRemote() }
-        .sheet(isPresented: $stationOpen) { Station() }
+        .sheet(isPresented: $stationOpen, onDismiss: {
+            if connectAfterStation { connectAfterStation = false; configure() }
+        }) { Station { connectAfterStation = true; stationOpen = false } }
         .sheet(isPresented: $galleryOpen) { NavigationStack { SceneGallery(hue: hue, scenes: $scenes).toolbar { Button("Done") { galleryOpen = false } } } }
         .sheet(isPresented: $lightingOpen) { LightingAssistant(hue: hue, scenes: $scenes).id(host) }
         .sheet(isPresented: $syncOpen) { LightShows(host: host, lamps: nil, palette: nil).id(host) }
@@ -97,44 +117,42 @@ struct Home: View {
                     Portal(icon: "swatchpalette", title: "Scenes", detail: "Browse the gallery") { galleryOpen = true }
                 }.padding(20)
             }.background(Color.midnight)
-        }.onAppear { dashboardVisible = true }.onDisappear { dashboardVisible = false }
+        }
+    }
+
+    private var adaptiveHeader: AnyLayout {
+        typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading)) : AnyLayout(HStackLayout())
     }
 
     private var lights: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    HStack {
+                    adaptiveHeader {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Devices").accessibilityAddTraits(.isHeader).font(.system(.largeTitle, design: .rounded, weight: .bold))
                             Button(action: configure) {
                                 Label(connection, systemImage: hue.throughPC ? (hue.desktop?.isCore == true ? "server.rack" : "desktopcomputer") : "iphone")
                                     .font(.caption.weight(.semibold)).foregroundStyle(Color.amber)
-                                    .padding(.vertical, 5)
+                                    .frame(minHeight:44)
                             }.disabled(hue.busy || hue.draining).accessibilityHint("Choose a connection")
                         }
-                        Spacer()
-                        Button { showTV = true } label: {
-                            Image(systemName: "tv").font(.title3)
-                                .frame(width: 44, height: 44).background(.white.opacity(0.08), in: Circle())
-                        }.accessibilityLabel("TV remote")
+                        if !typeSize.isAccessibilitySize { Spacer() }
+                        HStack {
                         if !hue.bulbs.isEmpty {
                             Button { Task { await refresh() } } label: {
                                 Image(systemName: "arrow.clockwise").font(.title3)
                                     .frame(width: 44, height: 44).background(.white.opacity(0.08), in: Circle())
                             }.disabled(hue.busy).opacity(hue.busy ? 0.5 : 1).accessibilityLabel("Refresh all lights")
                         }
-                        NavigationLink { settings } label: {
-                            Image(systemName: "gearshape").font(.title3)
-                                .frame(width: 44, height: 44).background(.white.opacity(0.08), in: Circle())
-                        }.accessibilityLabel("Settings")
+
+                        }
                     }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 260 : 135))]) {
-                        Button(action: openSync) { Label("Sync", systemImage: "waveform") }
-                        Button { galleryOpen = true } label: { Label("Scenes", systemImage: "swatchpalette") }
-                        Button { showTV = true } label: { Label("TV remote", systemImage: "tv") }
-                        Button { lightingOpen = true } label: { Label("Lighting AI", systemImage: "sparkles") }
-                        Button { stationOpen = true } label: { Label("PC", systemImage: "desktopcomputer") }
+                        Button(action: openSync) { Label("Sync", systemImage: "waveform").frame(maxWidth:.infinity,minHeight:28) }
+                        Button { showTV = true } label: { Label("TV remote", systemImage: "tv").frame(maxWidth:.infinity,minHeight:28) }
+                        Button { lightingOpen = true } label: { Label("Lighting AI", systemImage: "sparkles").frame(maxWidth:.infinity,minHeight:28) }
+                        Button { stationOpen = true } label: { Label("PC", systemImage: "desktopcomputer").frame(maxWidth:.infinity,minHeight:28) }
                     }.buttonStyle(.bordered).controlSize(.large).tint(Color.amber)
                     if hue.throughPC && hue.bulbs.isEmpty {
                         ContentUnavailableView {
@@ -156,7 +174,7 @@ struct Home: View {
                         }.frame(maxWidth: .infinity).padding(.vertical, 60)
                     } else {
                         allLights
-                        ScenesSection(hue: hue, dashboardVisible: $dashboardVisible, scenes: $scenes)
+                        ScenesSection(hue: hue, dashboardVisible: $sceneIdle, scenes: $scenes)
                         VStack(spacing: 10) {
                             HStack {
                                 Text("Atlas Lights").accessibilityAddTraits(.isHeader).font(.title2.bold())
@@ -177,8 +195,8 @@ struct Home: View {
             .toolbar(.hidden, for: .navigationBar)
             .buttonStyle(.plain)
             .safeAreaInset(edge: .bottom) { status }
-            .sheet(item: $editor, onDismiss: { dashboardVisible = true }) { item in
-                LightEditor(hue: hue, id: item.id, title: item.title, draft: item.draft).onAppear { dashboardVisible = false }
+            .sheet(item: $editor) { item in
+                LightEditor(hue: hue, id: item.id, title: item.title, draft: item.draft)
             }
             .alert("Lamp details", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } }), presenting: editing) { bulb in
                 TextField("Name", text: $name)
@@ -190,22 +208,10 @@ struct Home: View {
                 Button("Remove \(bulb.name)", role: .destructive) { hue.edit(bulb, name: nil) }
             }
             .refreshable { await refresh() }
-            .onAppear { dashboardVisible = true; Diagnostics.log("App view appeared") }
-            .onDisappear { dashboardVisible = false }
+            .onAppear { devicesAtRoot = true; Diagnostics.log("App view appeared") }
+            .onDisappear { devicesAtRoot = false }
         }
-        .sheet(isPresented: $showPro) { ProSheet() }
-        .task(id: phase) {
-            guard !hue.throughPC, phase == .active, !refreshedOnEntry else { return }
-            refreshedOnEntry = true
-            await refresh()
-        }
-        .task {
-            if let marker = Diagnostics.directory?.appendingPathComponent("artwork-build"),
-               (try? String(contentsOf: marker, encoding: .utf8)) != Diagnostics.build {
-                WidgetCenter.shared.reloadTimelines(ofKind: "LightSwitch")
-                try? Diagnostics.build.write(to: marker, atomically: true, encoding: .utf8)
-            }
-        }
+
     }
 
     @MainActor private func refresh() async {
@@ -220,7 +226,7 @@ struct Home: View {
                 if hue.needsBluetooth, let usePC, !hue.busy {
                     Text("iPhone Bluetooth is off.").font(.footnote)
                     Button("Use controller", action: usePC)
-                        .buttonStyle(.borderedProminent).fixedSize().disabled(hue.draining)
+                        .buttonStyle(.borderedProminent).foregroundStyle(Color.ink).disabled(hue.draining)
                 } else {
                     Text(hue.message).font(.footnote).lineLimit(4)
                 }
@@ -237,6 +243,7 @@ struct Home: View {
 
     private var settings: some View {
         List {
+            Group {
             Section {
                 Button(action: configure) { Label("Connection · " + connection, systemImage: "antenna.radiowaves.left.and.right") }
                     .disabled(hue.busy || hue.draining)
@@ -288,6 +295,7 @@ struct Home: View {
                     Label("Debug log", systemImage: "stethoscope")
                 }
             } footer: { Text("Atlas  ·  Build \(Diagnostics.build)") }
+                    }.listRowBackground(Color.ink)
         }.scrollContentBackground(.hidden).background(Color.midnight).navigationTitle("More")
             .safeAreaInset(edge: .bottom) { status }
     }

@@ -179,6 +179,8 @@ enum DesktopClient {
         if home { parameters.requiredInterfaceType = .wifi }
         let connection = NWConnection(host: NWEndpoint.Host(host), port: alternate ? 43821 : 47821, using: parameters)
         let queue = DispatchQueue(label: "Glowharp.Desktop")
+        return try await withTaskCancellationHandler {
+        try Task.checkCancellation()
         connection.start(queue: queue)
         let timeout = DispatchWorkItem { connection.cancel() }
         queue.asyncAfter(deadline: .now() + (home ? 1.5 : 8), execute: timeout)
@@ -225,6 +227,7 @@ enum DesktopClient {
         result.usedHomeWiFi = home
         if !home { UserDefaults.standard.set(alternate, forKey: "controllerPort.\(host)") }
         return result
+        } onCancel: { connection.cancel() }
     }
 }
 

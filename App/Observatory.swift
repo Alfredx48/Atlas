@@ -20,7 +20,7 @@ struct OrbitBanner: View {
                         let r = CGFloat(i) * 27
                         ctx.stroke(Path(ellipseIn: CGRect(x:x-r,y:y-r,width:r*2,height:r*2)), with:.color(.mint.opacity(0.24)),lineWidth:1)
                     }
-                    ctx.fill(Path(ellipseIn: CGRect(x:x-60,y:y-6,width:12,height:12)),with:.color(.mint))
+                    ctx.fill(Path(ellipseIn: CGRect(x:size.width-20,y:20,width:8,height:8)),with:.color(.mint))
                 }.accessibilityHidden(true)
             }
         }.clipShape(RoundedRectangle(cornerRadius: 28))
