@@ -36,7 +36,7 @@ struct UnifiedHome: View {
                      usePC: !usingPC && !host.isEmpty ? switchToPC : nil) {
                     settings = true
                 }.id(usingPC)
-            } else { ProgressView() }
+            } else { ProgressView("Connecting…") }
         }
         .sheet(isPresented: $settings, onDismiss: { selectRoute(manual: true) }) {
             ConnectionSettings(phone: phone, pc: pc, choice: $choice, host: $host)

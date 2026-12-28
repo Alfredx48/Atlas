@@ -11,7 +11,7 @@ struct LightPanelStyle: ViewModifier {
             .padding(22)
             .background {
                 ZStack {
-                    Color(red: 0.105, green: 0.11, blue: 0.145)
+                    Color.ink
                     RadialGradient(colors: [second.opacity(lit ? 0.29 : 0.04), .clear],
                                    center: .bottomLeading, startRadius: 0, endRadius: 245)
                     RadialGradient(colors: [glow.opacity(lit ? 0.52 : 0.08), .clear],

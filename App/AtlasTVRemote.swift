@@ -99,13 +99,13 @@ struct AtlasTVRemote: View {
                 }
             }
             .onDisappear { queue.removeAll() }
-        }.tint(Color.amber)
+        }.tint(Color.amber).sensoryFeedback(.selection, trigger: busy) { _, next in next }
     }
 
     private func key(_ command: String, _ symbol: String, _ name: String) -> some View {
         Button { submit(command) } label: {
             Image(systemName: symbol).font(.title3.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: 54)
+                .frame(maxWidth: .infinity, minHeight: 60)
                 .background(Color.primary.opacity(0.07),in: Capsule())
         }.accessibilityLabel(name)
         .frame(maxWidth: ["UP","DOWN","LEFT","RIGHT"].contains(command) ? 66 : .infinity)

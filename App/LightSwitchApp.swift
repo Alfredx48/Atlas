@@ -45,34 +45,52 @@ struct Home: View {
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    @SceneStorage("glowharp.tab") private var tab = 0
+    @SceneStorage("atlas.orbit.tab") private var tab = 0
     @AppStorage("desktopAddress") private var host = ""
     @State private var scenes: [LightScene] = []
 
+    @State private var syncOpen = false
+    @State private var galleryOpen = false
+    @State private var lightingOpen = false
+
     var body: some View {
         TabView(selection: $tab) {
-            lights.tabItem { Label("Lights", systemImage: "lightbulb.fill") }.tag(0)
-            NavigationStack { SceneGallery(hue: hue, scenes: $scenes) }
-                .tabItem { Label("Scenes", systemImage: "square.grid.2x2.fill") }.tag(1)
-            Group {
-                if host.isEmpty {
-                    ContentUnavailableView {
-                        Label("Sync", systemImage: "waveform")
-                    } description: {
-                        Text("Pair Atlas Core or Atlas Desktop to use Sync.")
-                    } actions: { Button("Connection settings", action: configure) }
-                } else {
-                    LightShows(host: host, lamps: nil, palette: nil).id(host)
-                }
-            }.tabItem { Label("Sync", systemImage: "waveform") }.tag(2)
+            dashboard.tabItem { Label("Home", systemImage: "house.fill") }.tag(0)
+            lights.tabItem { Label("Devices", systemImage: "switch.2") }.tag(1)
             LightingAssistant(hue: hue, scenes: $scenes).id(host)
-                .tabItem { Label("Assistant", systemImage: "sparkles") }.tag(3)
+                .tabItem { Label("Intelligence", systemImage: "sparkles") }.tag(2)
+            NavigationStack { SceneGallery(hue: hue, scenes: $scenes) }
+                .tabItem { Label("Workspace", systemImage: "square.stack") }.tag(3)
             NavigationStack { settings }
-                .tabItem { Label("Settings", systemImage: "gearshape.fill") }.tag(4)
+                .tabItem { Label("More", systemImage: "ellipsis.circle") }.tag(4)
         }
-        .tint(Color.amber)
+        .fontDesign(.rounded).tint(Color.amber)
+        .sensoryFeedback(.selection, trigger: tab)
         .sheet(isPresented: $showTV) { AtlasTVRemote() }
+        .sheet(isPresented: $galleryOpen) { NavigationStack { SceneGallery(hue: hue, scenes: $scenes) } }
+        .sheet(isPresented: $lightingOpen) { LightingAssistant(hue: hue, scenes: $scenes).id(host) }
+        .sheet(isPresented: $syncOpen) { LightShows(host: host, lamps: nil, palette: nil).id(host) }
         .onAppear { if let saved = try? LightScene.read() { scenes = saved } }
+    }
+
+    private func openSync() {
+        if host.isEmpty { configure() } else { syncOpen = true }
+    }
+
+    private var dashboard: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    OrbitBanner(caption: Date.now.formatted(.dateTime.weekday(.wide).month().day()),
+                                title: "Atlas", detail: connection)
+                    Text("Quick access").font(.title2.bold()).padding(.vertical, 6).accessibilityAddTraits(.isHeader)
+                    Portal(icon: "lightbulb.2.fill", title: "Lights", detail: hue.bulbs.isEmpty ? "Set up a light" : "\(hue.bulbs.filter { $0.isOn }.count) of \(hue.bulbs.count) on · Last known") { tab = 1 }
+                    Portal(icon: "tv", title: "TV remote", detail: "LG webOS via Atlas Core") { showTV = true }
+                    Portal(icon: "waveform", title: "Sync", detail: host.isEmpty ? "Connect a controller" : "Music, shows and screen") { openSync() }
+                    Portal(icon: "swatchpalette", title: "Scenes", detail: "Browse the gallery") { galleryOpen = true }
+                }.padding(20)
+            }.background(Color.midnight)
+        }.onAppear { dashboardVisible = true }.onDisappear { dashboardVisible = false }
     }
 
     private var lights: some View {
@@ -81,7 +99,7 @@ struct Home: View {
                 VStack(alignment: .leading, spacing: 24) {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Atlas").accessibilityAddTraits(.isHeader).font(.system(.largeTitle, design: .rounded, weight: .bold))
+                            Text("Devices").accessibilityAddTraits(.isHeader).font(.system(.largeTitle, design: .rounded, weight: .bold))
                             Button(action: configure) {
                                 Label(connection, systemImage: hue.throughPC ? (hue.desktop?.isCore == true ? "server.rack" : "desktopcomputer") : "iphone")
                                     .font(.caption.weight(.semibold)).foregroundStyle(Color.amber)
@@ -104,6 +122,12 @@ struct Home: View {
                                 .frame(width: 44, height: 44).background(.white.opacity(0.08), in: Circle())
                         }.accessibilityLabel("Settings")
                     }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 260 : 135))]) {
+                        Button(action: openSync) { Label("Sync", systemImage: "waveform") }
+                        Button { galleryOpen = true } label: { Label("Scenes", systemImage: "swatchpalette") }
+                        Button { showTV = true } label: { Label("TV remote", systemImage: "tv") }
+                        Button { lightingOpen = true } label: { Label("Lighting AI", systemImage: "sparkles") }
+                    }.buttonStyle(.bordered).controlSize(.large).tint(Color.amber)
                     if hue.throughPC && hue.bulbs.isEmpty {
                         ContentUnavailableView {
                             Label(connection, systemImage: "desktopcomputer")
@@ -141,7 +165,7 @@ struct Home: View {
                 }
                 .padding(.horizontal, 20).padding(.vertical, 16)
             }
-            .background(Color(red: 0.045, green: 0.048, blue: 0.063))
+            .background(Color.midnight)
             .toolbar(.hidden, for: .navigationBar)
             .buttonStyle(.plain)
             .safeAreaInset(edge: .bottom) { status }

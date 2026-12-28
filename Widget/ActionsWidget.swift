@@ -157,7 +157,7 @@ private struct ActionCell: View {
             }
             .padding(.horizontal, compact ? 3 : 8)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: compact ? .center : .leading)
-            .background(LinearGradient(colors: [Color(white: 0.15), Color(white: 0.12)],
+            .background(LinearGradient(colors: [Color.ink, Color.midnight],
                                        startPoint: .top, endPoint: .bottom),
                         in: RoundedRectangle(cornerRadius: compact ? 18 : 16, style: .continuous))
             .contentShape(Rectangle())
@@ -208,7 +208,7 @@ struct ActionsSurface: View {
         ActionGrid(entry: entry)
         .padding(7)
         .containerBackground(for: .widget) {
-            LinearGradient(colors: [Color(white: 0.12), Color(white: 0.075)],
+            LinearGradient(colors: [Color.ink, Color.midnight],
                            startPoint: .top, endPoint: .bottom)
         }
     }

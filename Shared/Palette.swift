@@ -18,8 +18,9 @@ extension Bulb {
 }
 
 extension Color {
-    static let amber = Color(red: 1, green: 0.76, blue: 0.39)
-    static let ink = Color(red: 0.08, green: 0.085, blue: 0.12)
+    static let amber = Color(red: 0.48, green: 0.95, blue: 0.82)
+    static let midnight = Color(red: 0.025, green: 0.055, blue: 0.10)
+    static let ink = Color(red: 0.065, green: 0.115, blue: 0.175)
 }
 
 struct LampMark: View {
