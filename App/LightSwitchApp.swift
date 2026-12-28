@@ -60,7 +60,7 @@ struct Home: View {
             lights.tabItem { Label("Devices", systemImage: "switch.2") }.tag(1)
             Intelligence { lightingOpen = true }
                 .tabItem { Label("Intelligence", systemImage: "sparkles") }.tag(2)
-            NavigationStack { SceneGallery(hue: hue, scenes: $scenes) }
+            Workspace()
                 .tabItem { Label("Workspace", systemImage: "square.stack") }.tag(3)
             NavigationStack { settings }
                 .tabItem { Label("More", systemImage: "ellipsis.circle") }.tag(4)

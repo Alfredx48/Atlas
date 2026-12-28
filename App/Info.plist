@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>INAlternativeAppNames</key><array><dict><key>INAlternativeAppName</key><string>Light Switch</string></dict></array>
-<key>NSMicrophoneUsageDescription</key><string>Music sync measures nearby sound, including in other apps if you enable background sync. Only sound levels by frequency go to your paired PC. Audio is never saved.</string>
+<key>NSMicrophoneUsageDescription</key><string>Record voice notes on your iPhone or measure sound for music sync. Music sync sends only frequency levels to the paired controller.</string>
 <key>NSCameraUsageDescription</key><string>TV sync samples colors from the center of your TV picture. Only colors go to your paired PC. No video is saved.</string>
 <key>NSLocalNetworkUsageDescription</key><string>Atlas contacts your paired Windows PC, network lights or a Home Assistant server you add to read and change lighting.</string>
 <key>NSBluetoothAlwaysUsageDescription</key><string>Atlas uses Bluetooth to find, pair with, and control nearby Hue bulbs.</string>
