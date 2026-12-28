@@ -2,6 +2,13 @@ import SwiftUI
 import UserNotifications
 import UIKit
 
+private final class StationAlerts: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = StationAlerts()
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        notification.request.identifier == "station-ready" ? [.banner,.sound] : []
+    }
+}
+
 struct Station: View {
     let connect: () -> Void
     private var paired: Bool { DesktopClient.desktopHost.map { DesktopClient.savedKey(for:$0) != nil } ?? false }
@@ -85,6 +92,17 @@ struct Station: View {
         }
     }
 
+    private func confirmation(_ action: String) -> String {
+        switch action {
+        case "script:Start Development": return "Open T3 Code, VS Code and the local Atlas project dashboard on Windows?"
+        case "script:Gaming Mode": return "Open Steam and switch Windows to High performance? The power plan stays active until you change it."
+        case "script:Backup Projects": return "Copy the latest locally known Atlas main branch to your Pi? Local changes and Git history are excluded."
+        case "script:System Health": return "Open a system report on Windows? Live readings are also available here."
+        case "script:Restart Ollama": return "Restart Ollama on Windows? This interrupts current AI requests."
+        default: return action.hasPrefix("script:") ? "Run this approved script on the paired PC?" : "Unsaved work may be interrupted."
+        }
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -104,7 +122,7 @@ struct Station: View {
                 Group {
                     if paired || core { Section("Session") {
                         if paired {
-                        Button { run("coding") } label: { Label("Start Coding", systemImage: "chevron.left.forwardslash.chevron.right") }
+                        Button { run(offline && core ? "prepare" : "coding") } label: { Label(offline && core ? "Wake and start coding" : "Start Coding", systemImage: "chevron.left.forwardslash.chevron.right") }
                         Button { run("status") } label: { Label("Check status", systemImage: "arrow.clockwise") }
                         }
                         if core { Button { run("wake") } label: { Label("Wake PC", systemImage: "sunrise") } }
@@ -154,7 +172,7 @@ struct Station: View {
                         run(name,"confirm-" + name)
                     }
                 }
-            } message: { action in Text(action.hasPrefix("script:") ? "Run this approved script on the paired PC?" : "Unsaved work may be interrupted.") }
+            } message: { action in Text(confirmation(action)) }
             .alert("Desktop unavailable",isPresented:$wakeOffer) {
                 Button("Wake and open T3 Code") { run("prepare") }
                 Button("Cancel",role:.cancel) {}
@@ -167,6 +185,11 @@ struct Station: View {
                 }
             }
             .onDisappear { job?.cancel() }
+            .onChange(of:phase) { _, state in
+                if state == .active && checked.map({ Date.now.timeIntervalSince($0) > 15 }) == true {
+                    snapshot = nil
+                }
+            }
         }
     }
 
@@ -215,6 +238,8 @@ struct Station: View {
     private func ready(_ text: String) async {
         message = text
         guard notify else { return }
+        let center = UNUserNotificationCenter.current()
+        if center.delegate == nil { center.delegate = StationAlerts.shared }
         let content = UNMutableNotificationContent()
         content.title = "Atlas Desktop"
         content.body = text
