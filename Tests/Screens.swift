@@ -14,6 +14,15 @@ final class Screens: XCTestCase {
             shot.name = button.label
             shot.lifetime = .keepAlways
             add(shot)
+            if index == 0 && app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Workstation")).firstMatch.exists {
+                app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Workstation")).firstMatch.tap()
+                Thread.sleep(forTimeInterval: 1)
+                let pc = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+                pc.name = "PC"
+                pc.lifetime = .keepAlways
+                add(pc)
+                app.buttons["Done"].firstMatch.tap()
+            }
         }
     }
 }
