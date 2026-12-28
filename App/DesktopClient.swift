@@ -29,6 +29,9 @@ struct DesktopState: Decodable {
     let homeAddress: String?
     let showName: String?
     let showID: String?
+    var syncVersion: Int?
+    var stepSeconds: Int?
+    var syncSettings: SyncSettings?
     var usedHomeWiFi: Bool?
     var controllerKind: String?
     var contactedHost: String?
@@ -49,6 +52,7 @@ struct DesktopRequest: Encodable {
     var changes: [String: Change]? = nil
     var assistant: AssistantQuery? = nil
     var bands: [Int]? = nil
+    var syncSettings: SyncSettings? = nil
 }
 
 enum DesktopClient {
@@ -210,4 +214,12 @@ enum DesktopClient {
         if !home { UserDefaults.standard.set(alternate, forKey: "controllerPort.\(host)") }
         return result
     }
+}
+
+struct SyncSettings: Codable, Equatable {
+    var brightness = 100
+    var intensity = 100
+    var smooth = true
+    var continuous = false
+    var restore = false
 }

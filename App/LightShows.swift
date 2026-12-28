@@ -99,7 +99,6 @@ struct LightShows: View {
     @State private var choosingAudio = false
     @State private var track: URL?
     @State private var microphone: MicrophoneMeter?
-    @State private var loudness = 0
     private var sampling: Bool { camera != nil || microphone != nil }
     @State private var camera: TVSampler?
     @State private var stream: Task<Void, Never>?
@@ -107,83 +106,193 @@ struct LightShows: View {
         palette?.changes.filter { $0.value.power && $0.value.tone != nil } ?? [:]
     }
 
+    @State private var sessionID: String?
+    @State private var settings = SyncSettings()
+    @State private var adjustable = false
+    @State private var bands = [0,0,0]
+    @State private var revision = 0
+    @State private var update: Task<Void,Never>?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var running: Bool { sessionID != nil }
+    private var fade: Bool { ["Sunrise","Dusk"].contains(style) }
+    private var audio: Bool { ["File","Microphone"].contains(style) }
+    private var presets: [String] {
+        ["Aurora","Sunset","Prism"] + (isCore ? ["Sunrise","Dusk","Candlelight","Fireplace"] : [])
+            + (custom.isEmpty ? [] : ["Custom"])
+    }
+    private var sources: [String] { (isCore ? [] : ["PC audio"]) + ["File","Microphone","TV"] }
+    private func title(_ name: String) -> String {
+        ["Custom":"Assistant colors","File":"Audio file","Microphone":"iPhone mic","TV":"TV camera"][name] ?? name
+    }
+    private var hint: String {
+        switch style {
+        case "Aurora": return "Blue, green and violet drift between lights."
+        case "Sunset": return "Orange, rose and purple rotate across the room."
+        case "Prism": return "Cycle through the rainbow."
+        case "Sunrise": return "Brighten from warm amber to neutral white."
+        case "Dusk": return "Fade to a warm 1% glow."
+        case "Candlelight": return "A soft, golden flicker."
+        case "Fireplace": return "Red and orange flames with deeper flickers."
+        case "PC audio": return "Play sound on the PC speakers. For Remote Desktop, choose Play on Remote PC."
+        case "File": return "Play a track from Files without using the mic."
+        case "Microphone": return "Only sound levels are sent. No audio is saved."
+        case "TV": return "Aim the rear camera at the TV. Keep Sync open. Only the average color is sent."
+        default: return "Rotate your assistant’s colors across the lights."
+        }
+    }
+    private var recommendations: [(String,String,Int)] {
+        var rows = [("Gaming","Prism",1),("Movies","Aurora",5),("Relax","Sunset",5)]
+        if isCore { rows += [("Bedtime","Dusk",10),("Wake up","Sunrise",10),("Romantic","Candlelight",1),("Cozy","Fireplace",1)] }
+        return rows
+    }
+
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    Picker("Show", selection: $style) {
-                        ForEach(["Aurora","Sunset","Prism"], id: \.self) { Text($0) }
-                        if !custom.isEmpty { Text("Assistant colors").tag("Custom") }
-                        if isCore {
-                            ForEach(["Sunrise", "Dusk", "Candlelight", "Fireplace"], id: \.self) { Text($0) }
-                        } else {
-                            Text("Music · PC audio").tag("PC audio")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    player
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Light shows").font(.headline)
+                        choices(presets)
+                        Text("Music & TV").font(.headline).padding(.top, 4)
+                        choices(sources)
+                        Text("Quick picks").font(.headline).padding(.top, 4)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack {
+                                ForEach(recommendations.indices, id: \.self) { i in
+                                    let item = recommendations[i]
+                                    Button { choose(item.1, speed: item.2) } label: {
+                                        VStack(alignment: .leading) {
+                                            Text(item.0).font(.subheadline.bold())
+                                            Text(item.1 + " · " + String(item.2) + (["Dusk","Sunrise"].contains(item.1) ? " min" : " s"))
+                                                .font(.caption).foregroundStyle(.secondary)
+                                        }.padding(12).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
+                                    }
+                                }
+                            }
                         }
-                        Text("Music · Audio file").tag("File")
-                        Text("Music · iPhone mic").tag("Microphone")
-                        Text("TV sync · Camera").tag("TV")
-                    }
-                    if style == "PC audio" {
-                        Text("For Spotify, choose your PC in the Spotify device picker. Atlas follows bass, mids and treble on the Windows output without a microphone.")
-                    } else if style == "Microphone" {
-                        Toggle("Keep mic on in other apps", isOn: $backgroundMic)
-                        Text(backgroundMic ? "The mic stays active when you switch to Spotify or lock your phone. Return here to stop. Only sound levels go to \(controller)." : "Measures sound in the room. Leaving this screen stops the mic. No audio is saved.")
-                        if microphone != nil {
-                            ProgressView("Microphone level", value: Double(loudness), total: 90)
-                        }
-                    } else if style == "File" {
-                        Button(track?.lastPathComponent ?? "Choose audio from Files") { choosingAudio = true }
-                        Text("Play a local audio file here without the mic. Spotify downloads stay inside Spotify.")
-                    } else if style == "TV" {
-                        Text("Point the rear camera at the TV. Center the picture and keep Atlas open. Only the average color goes to \(controller).")
-                        if let camera { CameraView(session: camera.session).frame(height: 240) }
-                    } else if style == "Sunrise" || style == "Dusk" {
-                        Stepper("Fade over \(seconds) min", value: $seconds, in: 1...10)
-                    } else {
-                        Stepper("Step every \(seconds) s", value: $seconds, in: 1...10)
-                        Text("\(controller) runs the show for up to one hour, even if you close the app.")
-                    }
-                    Text(targets.filter { style != "Custom" || custom[$0.id] != nil }.map(\.name).joined(separator: " · "))
-                        .foregroundStyle(.secondary)
-                }.disabled(busy || sampling)
-                Section {
-                    Button(style == "Microphone" ? "Start microphone sync" : style == "File" ? "Play and sync" : "Start on \(controller)") { start() }.disabled(busy || sampling || targets.isEmpty || (style == "File" && track == nil))
-                    Button("Stop show", role: .destructive) {
-                        stopSampling()
-                        Task { await command(DesktopRequest(action: "stopShow")) }
-                    }.disabled(busy && !sampling)
-                    Text(status).foregroundStyle(Color.amber)
-                } footer: { Text("Stopping leaves the last colors in place. A new lighting command also ends the show.") }
+                    }.disabled(busy)
+                    controls.disabled(busy)
+                }.padding()
             }
             .navigationTitle(lamps == nil ? "Sync" : "Light shows")
             .toolbar {
                 if lamps != nil { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             }
-            .task { await reload() }
+            .task(id: "\(phase)-\(sessionID ?? "idle")") {
+                guard phase == .active else { return }
+                while !Task.isCancelled {
+                    if !sampling && !busy && update == nil { await reload() }
+                    if !running && !busy { return }
+                    do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                }
+            }
             .refreshable { if !sampling && !busy { await reload() } }
-            .onDisappear { stopSampling() }
+            .onDisappear { if sampling { stop() } }
             .fileImporter(isPresented: $choosingAudio, allowedContentTypes: [.audio]) { result in
-                do { track = try result.get() } catch { status = "Couldn’t open this audio file." }
+                if case let .success(url) = result { track = url; choose("File") }
             }
             .onChange(of: phase) {
-                if phase == .background, camera != nil || (microphone != nil && style != "File" && !backgroundMic) {
-                    stopSampling()
-                    status = "Sync stopped."
-                }
+                if phase == .background, camera != nil || (microphone != nil && style != "File" && !backgroundMic) { stop() }
             }
         }
     }
 
-    private func reload() async {
-        do {
-            let state = try await send(DesktopRequest(action: "list"))
-            guard !Task.isCancelled, !busy, !sampling else { return }
-            detectedCore = state.isCore
-            if state.isCore && style == "PC audio" { style = "Microphone" }
-            discovered = state.lamps
-            status = state.showName.map { "Playing · " + $0 } ?? (targets.isEmpty ? "Add lamps on \(controller) first." : "")
-        } catch {
-            if !Task.isCancelled { status = "Check \(controller) and pull down to retry." }
+    private var player: some View {
+        VStack(spacing: 12) {
+            HStack {
+                Text(title(style)).font(.title2.bold())
+                Spacer()
+                Text(running ? "Playing" : "Ready").font(.caption.bold()).foregroundStyle(Color.amber)
+            }
+            if let camera { CameraView(session: camera.session).frame(height: 150) }
+            else if audio {
+                HStack(alignment: .bottom, spacing: 14) {
+                    ForEach(0..<3, id: \.self) { i in
+                        VStack {
+                            Capsule().fill([Color.pink,.orange,.cyan][i])
+                                .frame(height: max(4, CGFloat(bands[i])))
+                                .frame(maxHeight: 90, alignment: .bottom)
+                            Text(["Bass","Mids","Highs"][i]).font(.caption)
+                        }
+                    }
+                }.frame(height: 112).animation(reduceMotion ? nil : .linear(duration: 0.1), value: bands)
+            } else {
+                SyncPalette(name: style, seconds: seconds, settings: settings,
+                            lamps: discovered, live: running, reduceMotion: reduceMotion)
+            }
+            Text(hint).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
+            if style == "File" {
+                Button(track?.lastPathComponent ?? "Choose audio from Files") { choosingAudio = true }.disabled(busy)
+            }
+            if style == "Microphone" {
+                Toggle("Keep mic on in other apps", isOn: $backgroundMic)
+            }
+            Button {
+                if running { stop() } else if style == "File" && track == nil { choosingAudio = true } else { start() }
+            } label: {
+                Label(busy ? "Connecting…" : running ? "Stop" : "Start", systemImage: running ? "stop.fill" : "play.fill")
+                    .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 7)
+            }.buttonStyle(.borderedProminent).tint(running ? Color.red : Color.amber)
+                .foregroundStyle(running ? Color.white : Color.black).disabled(busy || (!running && targets.isEmpty))
+            Text(controller + " · " + targets.map(\.name).joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
+            if !status.isEmpty { Text(status).font(.footnote).foregroundStyle(Color.amber) }
+        }.padding().background(.thinMaterial, in: RoundedRectangle(cornerRadius: 26))
+    }
+
+    private func choices(_ names: [String]) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 104))], spacing: 9) {
+            ForEach(names, id: \.self) { name in
+                Button { choose(name) } label: {
+                    VStack(spacing: 9) {
+                        if let symbol = ["File":"music.note","TV":"video","PC audio":"desktopcomputer","Microphone":"mic"][name] {
+                            Image(systemName: symbol).frame(height: 18)
+                        } else {
+                            Capsule().fill(LinearGradient(colors: SyncPalette.colors(name), startPoint: .leading, endPoint: .trailing))
+                                .frame(width: 56, height: 12).frame(height: 18)
+                        }
+                        Text(title(name)).font(.subheadline.weight(.medium))
+                    }.frame(maxWidth: .infinity, minHeight: 76)
+                    .background(Color.primary.opacity(0.075), in: RoundedRectangle(cornerRadius: 16))
+                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(style == name ? Color.amber : .clear, lineWidth: 2))
+                }.buttonStyle(.plain).accessibilityAddTraits(style == name ? .isSelected : [])
+            }
+        }
+    }
+
+    private var controls: some View {
+        VStack(alignment: .leading, spacing: 15) {
+            Text("Show settings").font(.headline)
+            if !sources.contains(style) {
+                Stepper(fade ? "Fade over \(seconds) min" : "Step every \(seconds) s", value: Binding(
+                    get: { seconds }, set: { seconds = $0; adjust() }), in: 1...10)
+            }
+            if adjustable {
+                slider("Brightness", \.brightness)
+                if !fade {
+                    slider("Intensity", \.intensity)
+                    Text("Lower intensity softens colors and brightness changes.").font(.footnote).foregroundStyle(.secondary)
+                }
+                Toggle("Smooth transitions", isOn: binding(\.smooth))
+                if !fade { Toggle("Run until stopped", isOn: binding(\.continuous)) }
+                Toggle("Restore previous lighting", isOn: binding(\.restore))
+                Text(settings.restore ? "Stop returns each lamp to its original settings. Manual light commands take priority." : "Stop leaves the last colors in place.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            if !fade && !sources.contains(style) {
+                Text(settings.continuous && adjustable ? "Continues on \(controller) until stopped." : "Runs on \(controller) for up to an hour, even with the app closed.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }.padding().background(.thinMaterial, in: RoundedRectangle(cornerRadius: 20))
+    }
+    private func binding(_ key: WritableKeyPath<SyncSettings,Bool>) -> Binding<Bool> {
+        Binding(get: { settings[keyPath:key] }, set: { settings[keyPath:key] = $0; adjust() })
+    }
+    private func slider(_ label: String, _ key: WritableKeyPath<SyncSettings,Int>) -> some View {
+        VStack {
+            HStack { Text(label); Spacer(); Text("\(settings[keyPath:key])%").monospacedDigit() }
+            Slider(value: Binding(get: { Double(settings[keyPath:key]) },
+                                  set: { settings[keyPath:key] = Int($0); adjust() }), in: 1...100, step: 1)
         }
     }
 
@@ -191,98 +300,205 @@ struct LightShows: View {
         guard let key = DesktopClient.savedKey(for: host) else { throw LinkError.auth }
         return try await DesktopClient.send(request, host: host, key: key, allowFallback: false)
     }
-    private func command(_ request: DesktopRequest) async {
-        busy = true
-        defer { busy = false }
-        do { status = try await send(request).message }
-        catch { status = "Check \(controller) before retrying." }
+    private func accept(_ state: DesktopState) {
+        discovered = state.lamps
+        detectedCore = state.isCore
+        adjustable = (state.syncVersion ?? 0) >= 1
+        sessionID = state.showID
+        if let name = state.showName {
+            if !(name == "Microphone" && style == "File" && sampling) { style = name }
+            if let options = state.syncSettings { settings = options }
+            if let step = state.stepSeconds { seconds = step }
+        } else if !presets.contains(style) && !sources.contains(style) { style = "Aurora" }
     }
-    private func stopSampling() {
+    private func reload() async {
+        let version = revision
+        do {
+            let state = try await send(DesktopRequest(action: "list"))
+            guard !Task.isCancelled, version == revision, !busy, !sampling else { return }
+            accept(state)
+            if targets.isEmpty { status = "Add lamps on \(controller) first." }
+            else if status.hasPrefix("Check \(controller)") { status = "" }
+        } catch {
+            if !Task.isCancelled && version == revision { status = "Check \(controller) and pull down to retry." }
+        }
+    }
+    private func choose(_ name: String, speed: Int? = nil) {
+        guard !busy else { return }
+        if running && name == "File" && track == nil { choosingAudio = true; return }
+        revision += 1
+        style = name
+        if let speed { seconds = speed }
+        status = ""
+        if running { start() }
+    }
+    private func adjust() {
+        revision += 1
+        guard let id = sessionID else { return }
+        update?.cancel()
+        update = Task {
+            do {
+                try await Task.sleep(for: .milliseconds(250))
+                guard id == sessionID else { return }
+                if !adjustable { update = nil; start(); return }
+                let reply = try await send(DesktopRequest(action: "adjustShow", target: id, level: seconds, syncSettings: settings))
+                try Task.checkCancellation()
+                if reply.message != "Updated" { accept(reply); status = reply.message }
+            } catch {
+                if Task.isCancelled { return }
+                status = "Couldn’t change show settings. Pull down to refresh."
+            }
+            update = nil
+        }
+    }
+    private func releaseSource() {
         stream?.cancel()
+        stream = nil
         camera?.stop()
         microphone?.stop()
         if sampling { UIApplication.shared.isIdleTimerDisabled = false }
         camera = nil
         microphone = nil
-        loudness = 0
+        bands = [0,0,0]
     }
-    private func startMicrophone(_ request: DesktopRequest) {
-        let meter = MicrophoneMeter()
-        microphone = meter
-        let file = style == "File" ? track : nil
-        status = file == nil ? "Starting microphone…" : "Opening audio…"
-        stream = Task { @MainActor in
-            var id: String?
-            defer {
-                meter.stop()
-                if microphone === meter {
-                    microphone = nil
-                    UIApplication.shared.isIdleTimerDisabled = false
-                }
-                if let id { Task { _ = try? await send(DesktopRequest(action: "stopShow", target: id)) } }
-            }
+    private func stop() {
+        revision += 1
+        update?.cancel()
+        update = nil
+        releaseSource()
+        busy = false
+        guard let id = sessionID else { return }
+        busy = true
+        Task {
+            defer { busy = false }
             do {
-                guard let key = DesktopClient.savedKey(for: host) else { throw LinkError.auth }
-                try await meter.start(file: file)
-                try Task.checkCancellation()
-                guard phase != .background || backgroundMic || file != nil else { return }
-                UIApplication.shared.isIdleTimerDisabled = true
-                let reply = try await send(request)
-                if reply.showName == "Microphone" { id = reply.showID }
-                try Task.checkCancellation()
-                status = file != nil && id != nil ? "Playing · Audio file" : reply.message
-                guard let session = id else { return }
-                while !Task.isCancelled {
-                    try await Task.sleep(for: .milliseconds(80))
-                    if meter.ended { status = "Playback ended."; return }
-                    guard let levels = meter.level() else { status = "Audio interrupted. Restart sync."; return }
-                    loudness = levels[0]
-                    let update = DesktopRequest(action: "audioLevel", target: session, level: levels[0], scene: file == nil ? nil : "Playback", bands: Array(levels.dropFirst()))
-                    let result = try await DesktopClient.send(update, host: host, key: key, allowFallback: false)
-                    try Task.checkCancellation()
-                    if result.showID != session { status = "Music sync ended."; return }
-                }
-            } catch LinkError.auth { status = file == nil ? "Allow microphone access in Settings and check your \(controller) pairing." : "Check your \(controller) pairing." }
-            catch { if !Task.isCancelled { status = "Check the audio source and \(controller), then restart sync." } }
+                let reply = try await send(DesktopRequest(action: "stopShow", target: id))
+                accept(reply)
+                status = reply.message
+            } catch { status = "Couldn’t confirm Stop. Check \(controller)." }
         }
     }
 
     private func start() {
+        guard !busy else { return }
         let ids = targets.map(\.id).filter { style != "Custom" || custom[$0] != nil }
-        let request = DesktopRequest(action: "show", level: seconds, scene: style == "File" ? "Microphone" : style,
+        guard !ids.isEmpty else { status = "No matching lights for these colors."; return }
+        let mode = style == "File" ? "Microphone" : style
+        let file = style == "File" ? track : nil
+        guard style != "File" || file != nil else { choosingAudio = true; return }
+        let request = DesktopRequest(action: "show", target: adjustable ? sessionID : nil, level: seconds, scene: mode,
                                      changes: style == "Custom" ? custom : nil,
-                                     assistant: AssistantQuery(mode: "Show", prompt: "", targets: ids))
-        if style == "Microphone" || style == "File" { startMicrophone(request); return }
-        guard style == "TV" else { Task { await command(request) }; return }
-        let sampler = TVSampler()
+                                     assistant: AssistantQuery(mode: "Show", prompt: "", targets: ids),
+                                     syncSettings: adjustable ? settings : nil)
+        update?.cancel()
+        update = nil
+        releaseSource()
+        revision += 1
+        let version = revision
+        busy = true
+        status = ""
+        let meter = audio ? MicrophoneMeter() : nil
+        let sampler = mode == "TV" ? TVSampler() : nil
+        microphone = meter
         camera = sampler
-        status = "Starting camera…"
         stream = Task { @MainActor in
-            var sessionID: String?
+            var started: String?
             defer {
-                sampler.stop()
-                if camera === sampler { camera = nil; UIApplication.shared.isIdleTimerDisabled = false }
-                if let sessionID {
-                    Task { _ = try? await send(DesktopRequest(action: "stopShow", target: sessionID)) }
+                if version == revision || (!Task.isCancelled && started != nil) {
+                    busy = false
+                    if meter != nil || sampler != nil {
+                        releaseSource()
+                        if let id = started, sessionID == id {
+                            sessionID = nil
+                            Task { _ = try? await send(DesktopRequest(action: "stopShow", target: id)) }
+                        }
+                    }
                 }
             }
             do {
-                try await sampler.start()
+                try await meter?.start(file: file)
+                try await sampler?.start()
                 try Task.checkCancellation()
-                UIApplication.shared.isIdleTimerDisabled = true
-                try Task.checkCancellation()
+                if sampling { UIApplication.shared.isIdleTimerDisabled = true }
                 let reply = try await send(request)
-                status = reply.message
-                guard let id = reply.showID, reply.showName == "TV" else { return }
-                sessionID = id
-                while !Task.isCancelled {
-                    try await Task.sleep(for: .milliseconds(850))
-                    guard let color = await sampler.color() else { status = "Camera unavailable. Restart TV sync."; return }
-                    let result = try await send(DesktopRequest(action: "tvColor", target: id, scene: color))
-                    if result.showID != id { status = "TV sync ended."; return }
+                if Task.isCancelled {
+                    if let id = reply.showID, reply.showName == mode, id != request.target {
+                        Task { _ = try? await send(DesktopRequest(action: "stopShow", target: id)) }
+                    }
+                    return
                 }
-            } catch LinkError.auth { status = "Allow camera access in Settings and check your \(controller) pairing." }
-            catch { if !Task.isCancelled { status = "TV sync interrupted. Check your camera and \(controller)." } }
+                let previous = sessionID
+                accept(reply)
+                guard reply.showName == mode, let id = reply.showID, id != previous else {
+                    status = reply.message
+                    return
+                }
+                busy = false
+                guard meter != nil || sampler != nil else { return }
+                started = id
+                while !Task.isCancelled {
+                    try await Task.sleep(for: .milliseconds(meter == nil ? 850 : 80))
+                    let packet: DesktopRequest
+                    if let meter {
+                        if meter.ended { status = "Playback ended."; return }
+                        guard let levels = meter.level() else { status = "Audio interrupted."; return }
+                        bands = Array(levels.dropFirst())
+                        packet = DesktopRequest(action: "audioLevel", target: id, level: levels[0],
+                                                scene: file == nil ? nil : "Playback", bands: bands)
+                    } else {
+                        guard let color = await sampler?.color() else { status = "Camera unavailable."; return }
+                        packet = DesktopRequest(action: "tvColor", target: id, scene: color)
+                    }
+                    try Task.checkCancellation()
+                    let result = try await send(packet)
+                    try Task.checkCancellation()
+                    if result.showID != id { accept(result); return }
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                status = meter != nil && file == nil ? "Check microphone permission and the connection." :
+                    sampler != nil ? "Check camera permission and the connection." : "Couldn’t sync. Check \(controller)."
+                if let state = try? await send(DesktopRequest(action: "list")), !Task.isCancelled { accept(state) }
+            }
         }
+    }
+}
+
+private struct SyncPalette: View {
+    let name: String
+    let seconds: Int
+    let settings: SyncSettings
+    let lamps: [DesktopState.Lamp]
+    let live: Bool
+    let reduceMotion: Bool
+    static func colors(_ name: String) -> [Color] {
+        switch name {
+        case "Aurora": return [.blue,.mint,.green,.cyan,.purple]
+        case "Sunset": return [.orange,.red,.pink,.purple,.indigo]
+        case "Sunrise": return [.orange,.yellow,.white]
+        case "Dusk": return [.white,.yellow,.orange]
+        case "Candlelight": return [.orange,.yellow,.orange]
+        case "Fireplace": return [.red,.orange,.red]
+        default: return [.pink,.orange,.yellow,.green,.cyan,.purple]
+        }
+    }
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: reduceMotion || live ? 60 : Double(seconds))) { context in
+            let colors = Self.colors(name)
+            let step = reduceMotion ? 0 : Int(context.date.timeIntervalSince1970) / seconds
+            let swatches = live && !lamps.isEmpty ? lamps.map { lamp in
+                (lamp.look?.color ?? .amber).opacity(lamp.on == false ? 0.08 : Double(lamp.level ?? 100) / 100)
+            } : (0..<3).map { colors[($0 + step) % colors.count] }
+            HStack(spacing: 0) {
+                ForEach(swatches.indices, id: \.self) { i in
+                    Rectangle().fill(swatches[i])
+                }
+            }
+            .frame(height: 108).blur(radius: 22).clipShape(RoundedRectangle(cornerRadius: 18))
+            .saturation(live ? 1 : Double(settings.intensity)/100)
+            .opacity(live ? 1 : Double(settings.brightness)/100)
+            .animation(reduceMotion || !settings.smooth ? nil : .easeInOut(duration: 0.7), value: swatches)
+        }
+        .accessibilityLabel(live ? "Last reported lamp colors" : "Color preview")
     }
 }
