@@ -147,10 +147,10 @@ private struct ActionCell: View {
                     .shadow(color: .black.opacity(0.5), radius: 3, y: 2)
                 if !compact {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(choice.name).font(.system(size: 14, weight: .semibold))
+                        Text(choice.name).font(.system(.subheadline, design: .rounded, weight: .semibold))
                             .foregroundStyle(.white)
                         Text(choice.symbol == "questionmark" ? "Edit widget" : label)
-                            .font(.system(size: 13)).foregroundStyle(.white.opacity(0.57))
+                            .font(.footnote).foregroundStyle(.white.opacity(0.78))
                     }
                     .lineLimit(1).minimumScaleFactor(0.72)
                 }

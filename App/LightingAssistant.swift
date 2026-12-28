@@ -65,6 +65,7 @@ struct LightingAssistant: View {
                 } else if working { ProgressView("Checking controller…") }
                 if !message.isEmpty { Section { Text(message).foregroundStyle(Color.amber) } }
             }
+            .scrollContentBackground(.hidden).background(Color.midnight)
             .navigationTitle("Atlas Intelligence").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { closeAssistant() }.disabled(working) }

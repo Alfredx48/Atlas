@@ -57,6 +57,7 @@ struct NetworkSetup: View {
         .disabled(job != nil)
         .onDisappear { job?.cancel() }
         .onChange(of: kind) { _, _ in host = ""; token = ""; entity = ""; problem = "" }
-        .navigationTitle("Network light")
+        .scrollContentBackground(.hidden).background(Color.midnight)
+            .navigationTitle("Network light")
     }
 }

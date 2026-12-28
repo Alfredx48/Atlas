@@ -170,7 +170,7 @@ struct LightShows: View {
                                             Text(item.0).font(.subheadline.bold())
                                             Text(item.1 + " · " + String(item.2) + (["Dusk","Sunrise"].contains(item.1) ? " min" : " s"))
                                                 .font(.caption).foregroundStyle(.secondary)
-                                        }.padding(12).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
+                                        }.padding(12).background(Color.ink, in: RoundedRectangle(cornerRadius: 16))
                                     }
                                 }
                             }
@@ -179,6 +179,7 @@ struct LightShows: View {
                     controls.disabled(busy)
                 }.padding()
             }
+            .scrollContentBackground(.hidden).background(Color.midnight)
             .navigationTitle(lamps == nil ? "Sync" : "Light shows")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
@@ -244,7 +245,7 @@ struct LightShows: View {
                 .foregroundStyle(running ? Color.white : Color.black).disabled(busy || (!running && targets.isEmpty))
             Text(controller + " · " + targets.map(\.name).joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
             if !status.isEmpty { Text(status).font(.footnote).foregroundStyle(Color.amber) }
-        }.padding().background(.thinMaterial, in: RoundedRectangle(cornerRadius: 26))
+        }.padding().background(Color.ink, in: RoundedRectangle(cornerRadius: 26))
     }
 
     private var monitorPicker: some View {
@@ -319,7 +320,7 @@ struct LightShows: View {
                 Text(settings.continuous && adjustable ? "Continues on \(controller) until stopped." : "Runs on \(controller) for up to an hour, even with the app closed.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
-        }.padding().background(.thinMaterial, in: RoundedRectangle(cornerRadius: 20))
+        }.padding().background(Color.ink, in: RoundedRectangle(cornerRadius: 20))
     }
     private func binding(_ key: WritableKeyPath<SyncSettings,Bool>) -> Binding<Bool> {
         Binding(get: { settings[keyPath:key] }, set: { settings[keyPath:key] = $0; adjust() })

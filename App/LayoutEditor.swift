@@ -122,7 +122,8 @@ struct LayoutEditor: View {
                 }
             }
         }
-        .navigationTitle("Widget layout")
+        .scrollContentBackground(.hidden).background(Color.midnight)
+            .navigationTitle("Widget layout")
         .environment(\.editMode, .constant(locked ? .inactive : .active))
         .task { await store.refresh() }
         .onChange(of: size) { _, newSize in
@@ -154,7 +155,8 @@ struct LayoutEditor: View {
                         }
                     }
                 }
-                .navigationTitle("Widget presets")
+                .scrollContentBackground(.hidden).background(Color.midnight)
+            .navigationTitle("Widget presets")
                 .toolbar { Button("Done") { previewing = false } }
                 .environment(\.editMode, .constant(.inactive))
             }
@@ -170,7 +172,8 @@ struct LayoutEditor: View {
                         picking = false
                     } label: { row(choice) }
                 }
-                .navigationTitle("Add action")
+                .scrollContentBackground(.hidden).background(Color.midnight)
+            .navigationTitle("Add action")
                 .searchable(text: $search)
                 .toolbar { Button("Cancel") { picking = false } }
             }

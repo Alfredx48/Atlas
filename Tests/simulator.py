@@ -29,3 +29,13 @@ p.write_text(p.read_text().replace('.sensoryFeedback(.selection, trigger: tab)',
             lightingOpen = page == 8
             if page < 5 { tab = page }
         }'''))
+# A simulator without the signed App Group has no shared container.
+p=Path("Shared/Diagnostics.swift")
+print("Simulator fixtures active")
+import re
+p.write_text(re.sub(r'FileManager.default.containerURL\(.*\)', 'FileManager.default.temporaryDirectory', p.read_text()))
+p=Path('App/LightSwitchApp.swift')
+p.write_text(p.read_text().replace('@State private var stationOpen', '''@State private var largeText = false
+    @State private var stationOpen''').replace('.fontDesign(.rounded).tint(Color.amber)', '''.dynamicTypeSize(largeText ? .accessibility5 : .large)
+        .fontDesign(.rounded).tint(Color.amber)''').replace('if page < 5 { tab = page }','''largeText = page >= 9
+            if largeText { tab = page - 9 } else if page < 5 { tab = page }'''))

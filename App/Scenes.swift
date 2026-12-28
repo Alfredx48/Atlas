@@ -186,6 +186,7 @@ struct SceneEditor: View {
                 if !error.isEmpty { Text(error).foregroundStyle(.red) }
             }
             .sheet(isPresented: $showPro) { ProSheet() }
+            .scrollContentBackground(.hidden).background(Color.midnight)
             .navigationTitle(exists ? "Edit scene" : "New scene")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

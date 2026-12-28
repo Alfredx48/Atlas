@@ -34,7 +34,7 @@ struct AtlasTVRemote: View {
                                 .background((connected ? Color.red : Color.green).opacity(0.2), in: Circle())
                         }.accessibilityLabel(connected ? "Turn TV off" : "Wake TV")
                         .disabled((!connected && status != "offline") || busy)
-                    }.padding().background(.thinMaterial, in: RoundedRectangle(cornerRadius: 22))
+                    }.padding().background(Color.ink, in: RoundedRectangle(cornerRadius: 22))
                     if status == "unpaired" || status == "offline" {
                         Button("Pair with LG TV") { submit("pair") }.buttonStyle(.borderedProminent)
                         Text("Turn on the TV and accept the connection on its screen. For remote wake, enable Mobile TV On in the TV settings.")
@@ -81,6 +81,7 @@ struct AtlasTVRemote: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }.padding()
             }
+            .scrollContentBackground(.hidden).background(Color.midnight)
             .navigationTitle("TV remote").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }

@@ -33,8 +33,9 @@ struct SceneGallery: View {
                 }
             }.padding()
         }
-        .background(Color(uiColor: .systemGroupedBackground))
-        .navigationTitle("Scene gallery")
+        .background(Color.midnight)
+        .scrollContentBackground(.hidden).background(Color.midnight)
+            .navigationTitle("Scene gallery")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Picker("Collection", selection: $collection) {
@@ -132,7 +133,7 @@ struct SceneGallery: View {
             }.padding([.horizontal,.bottom]).padding(.top, 4)
                 .disabled(hue.busy || applying)
         }
-        .background(Color(uiColor: .secondarySystemGroupedBackground))
+        .background(Color.ink)
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 }

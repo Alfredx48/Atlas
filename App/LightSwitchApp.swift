@@ -66,6 +66,10 @@ struct Home: View {
                 .tabItem { Label("More", systemImage: "ellipsis.circle") }.tag(4)
         }
         .fontDesign(.rounded).tint(Color.amber)
+        .onChange(of:tab, initial:true) { dashboardVisible = tab == 0 || tab == 1 }
+        .onChange(of:stationOpen || showTV || lightingOpen || galleryOpen || syncOpen) { _, shown in
+            dashboardVisible = !shown && (tab == 0 || tab == 1)
+        }
         .sensoryFeedback(.selection, trigger: tab)
         .sheet(isPresented: $showTV) { AtlasTVRemote() }
         .sheet(isPresented: $stationOpen) { Station() }
@@ -237,6 +241,14 @@ struct Home: View {
                 Button(action: configure) { Label("Connection · " + connection, systemImage: "antenna.radiowaves.left.and.right") }
                     .disabled(hue.busy || hue.draining)
             }
+            Section("Personalize") {
+                NavigationLink { LayoutEditor(bulbs: hue.bulbs) } label: {
+                    Label("Widget layout", systemImage: "square.grid.2x2")
+                }
+                NavigationLink { SiriGuide() } label: {
+                    Label("Siri & Shortcuts", systemImage: "waveform")
+                }
+            }
             if !hue.throughPC {
             discovery
             Section("Experimental") {
@@ -271,20 +283,12 @@ struct Home: View {
             } footer: {
                 Text("Atlas is an independent app for compatible Philips Hue Bluetooth lights. It is not affiliated with Signify.")
             }
-            Section("Personalize") {
-                NavigationLink { LayoutEditor(bulbs: hue.bulbs) } label: {
-                    Label("Widget layout", systemImage: "square.grid.2x2")
-                }
-                NavigationLink { SiriGuide() } label: {
-                    Label("Siri & Shortcuts", systemImage: "waveform")
-                }
-            }
             Section {
                 NavigationLink { DebugLog() } label: {
                     Label("Debug log", systemImage: "stethoscope")
                 }
             } footer: { Text("Atlas  ·  Build \(Diagnostics.build)") }
-        }.navigationTitle("Settings")
+        }.scrollContentBackground(.hidden).background(Color.midnight).navigationTitle("More")
             .safeAreaInset(edge: .bottom) { status }
     }
 
@@ -467,7 +471,7 @@ struct DebugLog: View {
             Text(events).font(.system(.footnote, design: .monospaced))
                 .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding()
         }
-        .navigationTitle("Debug log")
+        .scrollContentBackground(.hidden).background(Color.midnight).navigationTitle("Debug log")
         .toolbar {
             Button("Refresh") { refresh() }
             Button(copied ? "Copied" : "Copy") {

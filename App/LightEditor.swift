@@ -74,7 +74,7 @@ struct LightEditor: View {
                         }.font(.headline)
                         Slider(value: $draft.brightness, in: 1...100, step: 1)
                             .accessibilityLabel("Brightness")
-                    }.padding().background(.thinMaterial, in: RoundedRectangle(cornerRadius: 20))
+                    }.padding().background(Color.ink, in: RoundedRectangle(cornerRadius: 20))
                     Text(attempted ? (hue.busy ? "Adjusting lights…" : hue.message) : "Changes are live and turn on the selected lights.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }.padding(22)
@@ -88,6 +88,7 @@ struct LightEditor: View {
                 if old.level != new.level { fields.insert(.level) }
                 if !fields.isEmpty { send(fields) }
             }
+            .scrollContentBackground(.hidden).background(Color.midnight)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

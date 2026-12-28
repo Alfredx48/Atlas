@@ -181,7 +181,7 @@ struct ProSheet: View {
                     #endif
                 }.padding(.horizontal, 22).padding(.vertical, 12)
             }
-            .background(Color(red: 0.045, green: 0.048, blue: 0.063))
+            .background(Color.midnight)
             .safeAreaInset(edge: .bottom) { if !store.isPro { purchase } }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }

@@ -215,6 +215,7 @@ private struct ConnectionSettings: View {
             .onChange(of: choice) { _, route in
                 if route != .pc, let core = DesktopClient.coreHost, host != core { select(core) }
             }
+            .scrollContentBackground(.hidden).background(Color.midnight)
             .navigationTitle("Connection")
             .toolbar { Button("Done") { dismiss() } }
             .disabled(working)

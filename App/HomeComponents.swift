@@ -77,7 +77,7 @@ struct SceneCard<Artwork: View>: View {
                                 .overlay(Circle().stroke(.white.opacity(0.48), lineWidth: 0.7))
                         }
                     }
-                    Text(name).font(.headline).lineLimit(2).minimumScaleFactor(0.8)
+                    Text(name).font(.headline).lineLimit(typeSize.isAccessibilitySize ? 4 : 2).minimumScaleFactor(0.8)
                 }.padding(14)
             }
             .overlay {

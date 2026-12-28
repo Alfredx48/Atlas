@@ -47,7 +47,8 @@ struct SiriGuide: View {
                 ShortcutsLink()
             }
         }
-        .navigationTitle("Siri & Shortcuts")
+        .scrollContentBackground(.hidden).background(Color.midnight)
+            .navigationTitle("Siri & Shortcuts")
         .navigationBarTitleDisplayMode(.inline)
     }
 
