@@ -72,7 +72,7 @@ enum RouteChoice: String, CaseIterable {
     func usesPC(host: String, offline: Bool, linked: Bool, bluetoothReady: Bool = false) -> Bool {
         guard !host.isEmpty else { return false }
         switch self {
-        case .phone: return false
+        case .phone: return !bluetoothReady && !offline
         case .pc: return true
         case .automatic: return !(linked && (bluetoothReady || offline))
         }

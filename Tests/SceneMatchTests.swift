@@ -31,7 +31,7 @@ func testSceneMatch() {
             for offline in [true, false] {
                 for linked in [true, false] {
                     for ready in [true, false] {
-                        let expected = !host.isEmpty && (route == .pc ||
+                        let expected = !host.isEmpty && (route == .pc || (route == .phone && !ready && !offline) ||
                             (route == .automatic && (!linked || (!offline && !ready))))
                         precondition(route.usesPC(host: host, offline: offline, linked: linked,
                                                   bluetoothReady: ready) == expected)
@@ -80,7 +80,20 @@ func testSceneMatch() {
     precondition((try? preview.review(targets: [first,second], bulbs: [], links: links, desktop: [pcLights[0]])) == nil)
     let invalidPC = AssistantProposal(title: "Bad", changes: [first: .init(power: true, level: 101)])
     precondition((try? invalidPC.review(targets: [first], bulbs: [], links: links, desktop: pcLights)) == nil)
-    print("Assistant preview checks passed")
+    let lit = DesktopState.Lamp(id: first, name: "A", on: true, level: 72, failed: false, tone: Data([114,1]), seen: nil)
+    let dark = DesktopState.Lamp(id: second, name: "B", on: false, level: nil, failed: false, tone: nil, seen: nil)
+    let point = try! AssistantUndo(host: "pc", proposal: preview, readings: [lit, dark])
+    let restored = try! JSONDecoder().decode(AssistantUndo.self, from: JSONEncoder().encode(point))
+    precondition(restored.host == "pc" && restored.changes[first]?.level == 72)
+    precondition(restored.changes[first]?.tone == lit.tone && restored.changes[second]?.power == false)
+    precondition(restored.changes[second]?.level == nil && restored.changes[second]?.tone == nil)
+    precondition((try? AssistantUndo(host: "pc", proposal: preview, readings: [lit])) == nil)
+    let singlePoint = try! AssistantUndo(host: "pc", proposal: wire.proposal!, readings: [lit, dark])
+    precondition(singlePoint.changes.count == 1 && singlePoint.changes[second] == nil)
+    let randomScene = try! AssistantProposal.surprise(targets: [first, second], excluding: "Night Arcade")
+    precondition(randomScene.title != "Night Arcade" && randomScene.changes.count == 2)
+    precondition((try? randomScene.scene(targets: [first,second], bulbs: lamps, links: mapping)) != nil)
+    print("Assistant undo, surprise and routing checks passed")
     let dim = BrightnessAction.settings("level:1", scope: "room:Bedroom", bulbs: lamps)
     precondition(dim.count == 1 && dim[a]?.brightness == 1)
     precondition(BrightnessAction.settings("level:100", scope: "all", bulbs: lamps).count == 2)

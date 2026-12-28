@@ -18,7 +18,13 @@ struct LightingAssistant: View {
     @State private var name = ""
     @State private var message = ""
     @State private var working = false
-    @State private var applying = false
+    @AppStorage(AssistantUndo.storageKey) private var undoData = Data()
+    @AppStorage("assistantLastSurprise") private var lastSurprise = ""
+    private var restorePoint: AssistantUndo? {
+        guard let point = try? JSONDecoder().decode(AssistantUndo.self, from: undoData),
+              point.host == host else { return nil }
+        return point
+    }
     @State private var showPro = false
     @State private var job: Task<Void, Never>?
     @FocusState private var typing: Bool
@@ -44,22 +50,27 @@ struct LightingAssistant: View {
                         Button("Reconnect to PC") { job = Task { await load() } }
                     }
                 } footer: {
-                    Text("Previews use your paired PC, even in Phone mode. Nothing changes until you tap Apply.")
+                    Text("Runs immediately through your paired PC. Undo restores the last assistant change.")
                 }
                 if !lights.isEmpty {
-                    Button { shows = true } label: { Label("Light shows and TV sync", systemImage: "play.rectangle") }.disabled(working || applying)
-                    inputs.disabled(working || applying)
-                    if working { ProgressView("Preparing preview…") }
+                    Button { shows = true } label: { Label("Light shows and TV sync", systemImage: "play.rectangle") }.disabled(working)
+                    inputs.disabled(working)
+                    if working { ProgressView("Working on your lights…") }
+                    if let point = restorePoint {
+                        Button { job = Task { await undo(point) } } label: {
+                            Label("Undo last assistant change", systemImage: "arrow.uturn.backward")
+                        }.disabled(working)
+                    }
                     if let draft { review(draft) }
                 } else if working { ProgressView("Checking PC…") }
                 if !message.isEmpty { Section { Text(message).foregroundStyle(Color.amber) } }
             }
             .navigationTitle("Lighting assistant").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() }.disabled(applying) }
+                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() }.disabled(working) }
                 ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { typing = false } }
             }
-            .interactiveDismissDisabled(applying)
+            .interactiveDismissDisabled(working)
             .task { if !host.isEmpty && lights.isEmpty { await load() } }
             .onDisappear { job?.cancel() }
             .sheet(isPresented: $shows) { LightShows(host: host, lamps: selected, palette: palette) }
@@ -81,16 +92,24 @@ struct LightingAssistant: View {
             TextField(example, text: $prompt, axis: .vertical).lineLimit(2...5).focused($typing)
             Button {
                 typing = false
-                job = Task { await preview() }
+                job = Task { await execute(surprise: false) }
             } label: {
-                Label("Preview", systemImage: "sparkles").frame(maxWidth: .infinity)
+                Label("Run now", systemImage: "sparkles").frame(maxWidth: .infinity)
             }.buttonStyle(.borderedProminent).foregroundStyle(Color.ink)
                 .disabled((mode != "Recommend" && trimmed.isEmpty) || trimmed.utf16.count > 400 || selected.isEmpty || selected.count > 16)
+            Button {
+                typing = false
+                job = Task { await execute(surprise: true) }
+            } label: {
+                Label("Surprise Me", systemImage: "dice").frame(maxWidth: .infinity)
+            }.disabled(selected.isEmpty || selected.count > 16)
         } footer: {
             if trimmed.utf16.count > 400 { Text("Shorten the request to 400 characters.") }
             else if selected.count > 16 { Text("Select one light or up to 16 lights in total.") }
-            else if mode == "Recommend" { Text("Uses the time and last known lamp settings on your PC.") }
-            else { Text(selected.map(\.name).joined(separator: " · ")) }
+            else if mode == "Recommend" { Text("Suggest uses the time and last known settings. An activity is optional.") }
+            else if mode == "Scene" { Text("Scene creates a color palette from a mood, place or theme.") }
+            else { Text("Command follows specific instructions for power, brightness or color.") }
+            Text("Surprise Me picks a random color scene for the selected lights and ignores the prompt.")
         }
         .onChange(of: mode) { reset() }
         .onChange(of: target) { reset() }
@@ -98,7 +117,7 @@ struct LightingAssistant: View {
     }
 
     private func review(_ plan: LightScene) -> some View {
-        Section("Review changes") {
+        Section(plan.name) {
             ForEach(selected) { light in
                 let id = pcProposal == nil ? LampLinks.saved.identity(light.id) : LampLinks.standalone(light.id)
                 let lamp = plan.lamps.first { $0.id == id }
@@ -109,39 +128,12 @@ struct LightingAssistant: View {
                     Text(description(lamp)).foregroundStyle(.secondary)
                 }
             }
-            if pcProposal != nil {
-                Text("Some lights aren’t matched on this phone. Apply this preview through your PC or match lights in Connection to save a phone scene.")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
-            Button(pcProposal == nil ? "Apply changes" : "Apply via PC") {
-                applying = true
-                Task {
-                    defer { applying = false }
-                    if let proposal = pcProposal {
-                        let pc = HueController.pc
-                        guard !pc.busy, !pc.draining, pc.desktopHost == host, !hue.busy, !hue.draining else {
-                            message = "PC changed or busy. Try another preview."
-                            return
-                        }
-                        let request = DesktopRequest(action: "apply", changes: proposal.changes)
-                        let ok = await pc.performPC(request, count: proposal.changes.count)
-                        message = ok ? "Changes confirmed by PC." : pc.message
-                        return
-                    }
-                    guard plan.available(on: hue.bulbs), !hue.busy, !hue.draining else {
-                        message = "Lights changed or busy. Try another preview."
-                        return
-                    }
-                    if await hue.run(.on, scene: plan) { message = "Changes confirmed." }
-                    else { message = hue.message.isEmpty ? "Refresh your lights before trying again." : hue.message }
-                }
-            }.disabled(hue.busy)
             if pcProposal == nil {
                 TextField("Scene name", text: $name)
                 Button("Save as scene on iPhone") { save(plan) }
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || scenes.contains { $0.id == plan.id })
             }
-        }.disabled(applying)
+        }.disabled(working)
     }
 
     private func description(_ lamp: SceneLamp?) -> String {
@@ -172,30 +164,70 @@ struct LightingAssistant: View {
         } catch { message = "Unlock your phone and check Windows Glowharp and your network or Tailscale connection." }
     }
 
-    private func preview() async {
+    private func apply(_ changes: [String: DesktopRequest.Change]) async -> Bool {
+        let pc = HueController.pc
+        guard pc.desktopHost == host, !pc.busy, !pc.draining, !hue.busy, !hue.draining else {
+            message = "Lights busy. Try again."
+            return false
+        }
+        let ok = await pc.performPC(DesktopRequest(action: "apply", changes: changes), count: changes.count)
+        if !ok { message = pc.message.isEmpty ? "Refresh to check your lights." : pc.message }
+        return ok
+    }
+
+    private func undo(_ point: AssistantUndo) async {
+        guard !working, point.host == host else { return }
+        working = true
+        defer { working = false }
+        if await apply(point.changes) {
+            undoData = Data()
+            reset()
+            message = "Previous lighting restored."
+        }
+    }
+
+    private func execute(surprise: Bool) async {
+        guard !working else { return }
         reset()
         working = true
         defer { working = false }
         let query = AssistantQuery(mode: mode, prompt: trimmed, targets: selected.map(\.id))
         do {
-            let response = try await send(DesktopRequest(action: "preview", assistant: query))
-            guard let proposal = response.proposal else {
-                message = response.message.contains("Unsupported") ? "Update Glowharp on Windows to use the assistant." : response.message
+            let proposal: AssistantProposal
+            if surprise {
+                proposal = try AssistantProposal.surprise(targets: query.targets, excluding: lastSurprise)
+            } else {
+                let response = try await send(DesktopRequest(action: "preview", assistant: query))
+                guard let generated = response.proposal else { message = response.message; return }
+                proposal = generated
+            }
+            // Read after generation so Undo captures the state just before dispatch.
+            let single = proposal.changes.count == 1 ? proposal.changes.keys.first : nil
+            guard proposal.changes.keys.allSatisfy(query.targets.contains) else { throw LinkError.response }
+            let before = try await send(DesktopRequest(action: "refresh", target: single))
+            guard before.message.hasSuffix(" confirmed"), before.showName == nil else {
+                message = before.showName == nil ? "Couldn’t read the lights. Nothing changed." : "Stop the light show first."
                 return
             }
-            guard query.targets.allSatisfy({ key in response.lamps.contains { $0.id == key } }) else {
-                message = "The light list changed. Reopen the assistant."
+            let reviewed = try proposal.review(targets: query.targets, bulbs: hue.bulbs, links: .saved,
+                                               desktop: before.lamps)
+            let point = try AssistantUndo(host: host, proposal: proposal, readings: before.lamps)
+            try Task.checkCancellation()
+            let pc = HueController.pc
+            guard pc.desktopHost == host, !pc.busy, !pc.draining, !hue.busy, !hue.draining else {
+                message = "Lights busy. Try again."
                 return
             }
-            do {
-                let reviewed = try proposal.review(targets: query.targets, bulbs: hue.bulbs, links: .saved,
-                                                   desktop: response.lamps)
-                palette = proposal
-                pcProposal = reviewed.viaPC ? proposal : nil
-                draft = reviewed.plan
-                name = proposal.title
-            } catch { message = "The preview contained invalid lights or settings. Try another preview." }
-        } catch { message = "Preview unavailable. Check your connection and Ollama on Windows." }
+            // A lost reply can follow a partial write. Keep Undo available in that case.
+            undoData = try JSONEncoder().encode(point)
+            guard await apply(proposal.changes) else { return }
+            if surprise { lastSurprise = proposal.title }
+            palette = proposal
+            pcProposal = reviewed.viaPC ? proposal : nil
+            draft = reviewed.plan
+            name = proposal.title
+            message = "Lights updated."
+        } catch { message = "Couldn’t verify the settings. Nothing changed. Check your lamps and PC." }
     }
 
     private func save(_ plan: LightScene) {

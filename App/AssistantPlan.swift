@@ -53,3 +53,42 @@ struct AssistantProposal: Decodable {
         return LightScene(name: title, lamps: lamps)
     }
 }
+
+// One durable restore point. Keep the PC's exact address keys and raw Hue tones.
+struct AssistantUndo: Codable {
+    static let storageKey = "assistantUndo"
+    let host: String
+    let changes: [String: DesktopRequest.Change]
+
+    init(host: String, proposal: AssistantProposal, readings: [DesktopState.Lamp]) throws {
+        var saved: [String: DesktopRequest.Change] = [:]
+        for (id, change) in proposal.changes {
+            guard let lamp = readings.first(where: { $0.id == id }), !lamp.failed,
+                  let on = lamp.on else { throw LinkError.response }
+            if on {
+                guard let level = lamp.level, (1...100).contains(level),
+                      change.tone == nil || lamp.look != nil else { throw LinkError.response }
+                saved[id] = .init(power: true, level: level, tone: lamp.look == nil ? nil : lamp.tone)
+            } else {
+                saved[id] = .init(power: false)
+            }
+        }
+        guard !saved.isEmpty else { throw LinkError.response }
+        self.host = host
+        changes = saved
+    }
+}
+
+extension AssistantProposal {
+    static func surprise(targets: [String], excluding previous: String) throws -> AssistantProposal {
+        let options = GalleryRecipe.all + GalleryRecipe.additions
+        guard let recipe = options.filter({ $0.name != previous && $0.colors.count > 1 }).randomElement(),
+              !targets.isEmpty, Set(targets).count == targets.count else { throw LinkError.response }
+        var changes: [String: DesktopRequest.Change] = [:]
+        for (index, id) in targets.enumerated() {
+            let look = recipe.lampLook(index, count: targets.count)
+            changes[id] = .init(power: true, level: recipe.percent, tone: look.tone)
+        }
+        return AssistantProposal(title: recipe.name, changes: changes)
+    }
+}

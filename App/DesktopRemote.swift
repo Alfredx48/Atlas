@@ -22,7 +22,7 @@ struct UnifiedHome: View {
         if pc.offline { return "PC offline" }
         if pc.desktop == nil { return "Connecting to PC…" }
         let network = pc.desktop?.usedHomeWiFi == true ? "Home Wi-Fi" : (NetworkLight.tailscaleAddress(host) ? "Tailscale" : "Home network")
-        return choice == .automatic ? "Automatic · PC · " + network : "PC · " + network
+        return (choice == .phone ? "PC fallback · " : choice == .automatic ? "Automatic · PC · " : "PC · ") + network
     }
 
     var body: some View {
@@ -54,7 +54,7 @@ struct UnifiedHome: View {
             if needed { selectRoute(manual: false) }
         }
         .task(id: "\(phase)-\(host)-\(choice.rawValue)-\(settings)") {
-            guard phase == .active, !host.isEmpty, !settings, choice != .phone else { return }
+            guard phase == .active, !host.isEmpty, !settings else { return }
             var first = true
             while !Task.isCancelled {
                 if pc.desktopHost != host { pc.configurePC(host) }
@@ -63,7 +63,7 @@ struct UnifiedHome: View {
                     catch { return }
                     continue
                 }
-                if choice == .automatic && phone.matched && usingPC { phone.setForeground(true) }
+                if preparePhone && usingPC { phone.setForeground(true) }
                 await pc.pollPC(refresh: first && usingPC)
                 guard !Task.isCancelled else { return }
                 first = false
@@ -79,7 +79,8 @@ struct UnifiedHome: View {
     }
 
     private var wantsPC: Bool {
-        choice.usesPC(host: host, offline: pc.offline, linked: phone.matched,
+        if choice == .phone && phone.bulbs.contains(where: { $0.network != nil }) { return false }
+        return choice.usesPC(host: host, offline: pc.offline, linked: phone.matched,
                       bluetoothReady: phone.bluetoothReady())
     }
 
@@ -133,7 +134,7 @@ private struct ConnectionSettings: View {
                         }
                         Button("Check PC connection") { check() }
                         if choice == .phone {
-                            Text("Phone stays on direct control. Automatic can use a paired computer when Bluetooth is unavailable.")
+                            Text("Phone prefers direct control and switches to the PC if Bluetooth disconnects.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                     } footer: {
@@ -166,6 +167,7 @@ private struct ConnectionSettings: View {
                             .confirmationDialog("Remove this PC and its saved code?", isPresented: $forgetting) {
                                 Button("Forget PC", role: .destructive) {
                                     try? DesktopClient.remember(nil)
+                                    UserDefaults.standard.removeObject(forKey: AssistantUndo.storageKey)
                                     homeIP = ""
                                     host = ""
                                     choice = .automatic
@@ -224,7 +226,7 @@ private struct ConnectionSettings: View {
                 try pc.applySnapshot(state)
                 links = LampLinks.saved
                 let network = state.usedHomeWiFi == true ? "Home Wi-Fi" : (NetworkLight.tailscaleAddress(destination) ? "Tailscale" : "Home network")
-                error = "PC connected · " + network + (choice == .phone ? ". Select PC to use it." : "")
+                error = "PC connected · " + network
             } catch { self.error = "Check the PC address, code and network connection." }
         }
     }

@@ -102,7 +102,8 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         // during a drag). Recheck the actual targets before dispatching any write.
         let phone = Self.shared, remote = Self.pc
         let targetIDs = Set(selected.map(\.id))
-        if !capture, RouteChoice.saved == .automatic, phone.matched,
+        let preference = RouteChoice.saved
+        if !capture, preference != .pc, phone.matched, selected.allSatisfy({ $0.network == nil }),
            let host = remote.desktopHost, !host.isEmpty,
            host == UserDefaults.standard.string(forKey: "desktopAddress") {
             let connected = phone.bluetoothReady(for: targetIDs)
@@ -119,7 +120,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
                 let result = RouteChoice.afterProbe(readable: readable, stillConnected: phone.bluetoothReady(for: targetIDs),
                                                     cancelled: stopping || phone.stopping || Task.isCancelled)
                 guard result != .stop, phone.matched,
-                      RouteChoice.saved == .automatic, remote.desktopHost == host,
+                      RouteChoice.saved == preference, remote.desktopHost == host,
                       host == UserDefaults.standard.string(forKey: "desktopAddress") else {
                     stopping = false
                     phone.stopping = false
@@ -158,7 +159,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
                     }
                 }
                 guard !phone.stopping, !Task.isCancelled, phone.matched, remote.desktopHost == host,
-                      RouteChoice.saved == .automatic, host == UserDefaults.standard.string(forKey: "desktopAddress"),
+                      RouteChoice.saved == preference, host == UserDefaults.standard.string(forKey: "desktopAddress"),
                       targetIDs.isSubset(of: Set(remote.bulbs.map(\.id))), !remote.offline else {
                     report("Couldn’t reach the computer. Close Hue and try again.")
                     return false
@@ -1169,7 +1170,9 @@ extension HueController {
     @MainActor func publishActions() {
         let host = UserDefaults.standard.string(forKey: "desktopAddress") ?? ""
         let linked = LampLinks.saved.complete(for: Self.shared.bulbs.map(\.id))
-        let usePC = RouteChoice.saved.usesPC(host: host, offline: offline, linked: linked)
+        let preference = RouteChoice.saved
+        let direct = preference == .phone && (Self.shared.bluetoothReady() || Self.shared.bulbs.contains { $0.network != nil })
+        let usePC = preference.usesPC(host: host, offline: offline, linked: linked, bluetoothReady: direct)
         if usePC && (desktop == nil || desktopHost != host) { return }
         let catalog = usePC ? ActionCatalog(targets: bulbs.map {
             .init(id: $0.id, name: $0.name, room: $0.room)
@@ -1192,7 +1195,7 @@ extension HueController {
         }
         let host = UserDefaults.standard.string(forKey: "desktopAddress") ?? ""
         let choice = RouteChoice.saved
-        let ready = !pcOnly && phone.bluetoothReady(for: targets?(phone.bulbs))
+        let ready = !pcOnly && (phone.bluetoothReady(for: targets?(phone.bulbs)) || (choice == .phone && phone.bulbs.contains { $0.network != nil }))
         guard choice.usesPC(host: host, offline: false, linked: phone.matched, bluetoothReady: ready) else {
             remote.publishActions()
             return phone

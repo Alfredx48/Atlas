@@ -101,7 +101,7 @@ struct LightShows: View {
                 Section {
                     Picker("Show", selection: $style) {
                         ForEach(["Aurora","Sunset","Prism"], id: \.self) { Text($0) }
-                        if !custom.isEmpty { Text("Preview colors").tag("Custom") }
+                        if !custom.isEmpty { Text("Assistant colors").tag("Custom") }
                         Text("TV sync · Camera").tag("TV")
                     }
                     if style == "TV" {
