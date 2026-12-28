@@ -35,7 +35,7 @@ struct ScenesSection: View {
                 }.disabled(!error.isEmpty)
                 if atLimit {
                     Button("Pro") { showPro = true }.font(.caption.bold()).foregroundStyle(Color.amber)
-                        .accessibilityLabel("Free scene limit reached. See Glowharp Pro")
+                        .accessibilityLabel("Free scene limit reached. See Atlas Pro")
                 }
                 Menu {
                     Button {

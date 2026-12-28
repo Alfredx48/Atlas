@@ -152,7 +152,7 @@ struct ProSheet: View {
                 VStack(spacing: 26) {
                     VStack(spacing: 12) {
                         LampMark(color: .amber, lit: true, size: 88)
-                        Text("Glowharp Pro").font(.system(.largeTitle, design: .rounded, weight: .bold))
+                        Text("Atlas Pro").font(.system(.largeTitle, design: .rounded, weight: .bold))
                             .accessibilityAddTraits(.isHeader)
                         Text(store.isPro ? "Pro is active. Enjoy the glow." : "More scenes. Bigger widgets. One purchase.")
                             .foregroundStyle(.secondary)

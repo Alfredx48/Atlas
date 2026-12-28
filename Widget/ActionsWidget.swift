@@ -195,7 +195,7 @@ struct ActionGrid: View {
             .overlay(alignment: .topTrailing) {
                 if entry.failed {
                     Image(systemName: "exclamationmark.triangle.fill").font(.caption2).foregroundStyle(.orange)
-                        .accessibilityLabel("Last command failed. Check Glowharp.")
+                        .accessibilityLabel("Last command failed. Check Atlas.")
                 }
             }
         }
@@ -220,8 +220,8 @@ struct ActionsWidget: Widget {
             ActionsSurface(entry: entry)
         }
         .contentMarginsDisabled()
-        .configurationDisplayName("Glowharp")
-        .description("Choose a room or light. Customize the small grid in Glowharp. Larger custom grids require Pro.")
+        .configurationDisplayName("Atlas")
+        .description("Choose a room or light. Customize the small grid in Atlas. Larger custom grids require Pro.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }

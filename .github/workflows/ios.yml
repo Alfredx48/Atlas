@@ -27,7 +27,7 @@ jobs:
           app="$RUNNER_TEMP/Derived/Build/Products/Release-iphoneos/LightSwitch.app"
           for target in "$app" "$app/PlugIns/LightWidget.appex"; do
             cmp Shared/ExtraScenes.json "$target/ExtraScenes.json"
-            test "$(plutil -extract CFBundleDisplayName raw -o - "$target/Info.plist")" = Glowharp
+            test "$(plutil -extract CFBundleDisplayName raw -o - "$target/Info.plist")" = Atlas
           done
           test "$(plutil -extract UIDeviceFamily json -o - "$app/Info.plist")" = '[1]'
           test "$(plutil -extract ITSAppUsesNonExemptEncryption raw -o - "$app/Info.plist")" = false

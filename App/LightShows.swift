@@ -117,7 +117,7 @@ struct LightShows: View {
                         Text("TV sync · Camera").tag("TV")
                     }
                     if style == "PC audio" {
-                        Text("For Spotify, choose your PC in the Spotify device picker. Glowharp follows bass, mids and treble on the Windows output without a microphone.")
+                        Text("For Spotify, choose your PC in the Spotify device picker. Atlas follows bass, mids and treble on the Windows output without a microphone.")
                     } else if style == "Microphone" {
                         Toggle("Keep mic on in other apps", isOn: $backgroundMic)
                         Text(backgroundMic ? "The mic stays active when you switch to Spotify or lock your phone. Return here to stop. Only sound levels go to your PC." : "Measures sound in the room. Leaving this screen stops the mic. No audio is saved.")
@@ -128,7 +128,7 @@ struct LightShows: View {
                         Button(track?.lastPathComponent ?? "Choose audio from Files") { choosingAudio = true }
                         Text("Play a local audio file here without the mic. Spotify downloads stay inside Spotify.")
                     } else if style == "TV" {
-                        Text("Point the rear camera at the TV. Center the picture and keep Glowharp open. Only the average color goes to your PC.")
+                        Text("Point the rear camera at the TV. Center the picture and keep Atlas open. Only the average color goes to your PC.")
                         if let camera { CameraView(session: camera.session).frame(height: 240) }
                     } else {
                         Stepper("Step every \(seconds) s", value: $seconds, in: 1...10)
@@ -172,7 +172,7 @@ struct LightShows: View {
             discovered = state.lamps
             status = state.showName.map { "Playing · " + $0 } ?? (targets.isEmpty ? "Add lamps on your PC first." : "")
         } catch {
-            if !Task.isCancelled { status = "Check Glowharp on your PC and pull down to retry." }
+            if !Task.isCancelled { status = "Check Atlas Desktop and pull down to retry." }
         }
     }
 
@@ -184,7 +184,7 @@ struct LightShows: View {
         busy = true
         defer { busy = false }
         do { status = try await send(request).message }
-        catch { status = "Check Glowharp on the PC before retrying." }
+        catch { status = "Check Atlas Desktop before retrying." }
     }
     private func stopSampling() {
         stream?.cancel()
@@ -232,7 +232,7 @@ struct LightShows: View {
                     if result.showID != session { status = "Music sync ended."; return }
                 }
             } catch LinkError.auth { status = file == nil ? "Allow microphone access in Settings and check your PC pairing." : "Check your PC pairing." }
-            catch { if !Task.isCancelled { status = "Check the audio source and Windows Glowharp, then restart sync." } }
+            catch { if !Task.isCancelled { status = "Check the audio source and Atlas Desktop, then restart sync." } }
         }
     }
 

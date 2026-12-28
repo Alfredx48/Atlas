@@ -56,7 +56,7 @@ struct LayoutEditor: View {
                                 .frame(width: 36, height: 36)
                                 .background(Color.amber, in: Circle())
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Unlock Glowharp Pro")
+                                Text("Unlock Atlas Pro")
                                     .font(.headline)
                                     .foregroundStyle(.primary)
                                 Text("Customize up to \(size.rawValue) actions on \(size == .medium ? "Medium" : "Large") widgets.")

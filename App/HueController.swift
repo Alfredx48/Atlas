@@ -299,7 +299,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
     private let powerID = CBUUID(string: "932c32bd-0002-47a2-835a-a8d455b859dd")
     private let rangeHint = "Check wall power, move closer and close Hue. Another app may be using the bulb."
     private let pairingHint = "Pairing was declined or unavailable. Stay close, try again and tap Pair if asked."
-    private let denied = "Bluetooth access denied. Allow Glowharp in Settings → Privacy & Security → Bluetooth."
+    private let denied = "Bluetooth access denied. Allow Atlas in Settings → Privacy & Security → Bluetooth."
 
     enum Stage { case idle, probing, starting, scanning, connecting, services, characteristic, reading, waiting, writing, verifying, settingWrite, settingRead, snapshot, retry }
     @Published private(set) var stage: Stage = .idle
@@ -427,7 +427,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
             bulbs = updated
             WidgetStatus.update(failed: false)
             if name == nil, let link = bulb.network, link.kind == .home { LightToken.remove(link) }
-            report(name == nil ? "Removed from Glowharp." : "Lamp saved.")
+            report(name == nil ? "Removed from Atlas." : "Lamp saved.")
         } catch { report("Couldn’t update saved lights.") }
     }
 
@@ -617,7 +617,7 @@ final class HueController: NSObject, ObservableObject, CBCentralManagerDelegate,
         guard let central else { return }
         if let target {
             guard let peripheral = central.retrievePeripherals(withIdentifiers: [target.id]).first else {
-                finish("iOS no longer recognizes this bulb. Remove it from Glowharp and scan again.")
+                finish("iOS no longer recognizes this bulb. Remove it from Atlas and scan again.")
                 return
             }
             device = peripheral
@@ -1201,7 +1201,7 @@ extension HueController {
             return phone
         }
         guard let key = DesktopClient.savedKey() else {
-            throw SwitchFailure(errorDescription: "Unlock your iPhone and check the PC connection in Glowharp.")
+            throw SwitchFailure(errorDescription: "Unlock your iPhone and check the PC connection in Atlas.")
         }
         if remote.desktopHost != host { remote.configurePC(host) }
         remote.remoteRevision += 1
@@ -1223,7 +1223,7 @@ extension HueController {
             remote.publishActions()
             if refresh && !snapshot.message.hasSuffix(" confirmed") {
                 WidgetStatus.update(failed: true)
-                throw SwitchFailure(errorDescription: "Couldn’t confirm light power. Refresh in Glowharp.")
+                throw SwitchFailure(errorDescription: "Couldn’t confirm light power. Refresh in Atlas.")
             }
             return remote
         }
@@ -1234,7 +1234,7 @@ extension HueController {
         let linked = LampLinks.saved.complete(for: phone.bulbs.map(\.id))
         guard !pcOnly, !choice.usesPC(host: host, offline: true, linked: linked) else {
             WidgetStatus.update(failed: true)
-            throw SwitchFailure(errorDescription: "PC unavailable. Check sharing and your connection in Glowharp.")
+            throw SwitchFailure(errorDescription: "PC unavailable. Check sharing and your connection in Atlas.")
         }
         return phone
     }

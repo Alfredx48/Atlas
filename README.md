@@ -1,14 +1,14 @@
-# Glowharp
+# Atlas
 
 SwiftUI remote for Bluetooth Hue bulbs on iPhone, without a bridge. Requires iOS 18 or later. Use the internal **My Light Switch** listing in TestFlight.
 
-## Glowharp Pro
+## Atlas Pro
 
 Free includes control of all paired lamps, all built-in scenes, Siri, three custom scene slots, the small widget and basic On and Off controls on larger widgets. Pro adds unlimited scene saves and full medium and large widget layouts. Existing scenes remain editable even above the limit.
 
-Internal TestFlight previews Pro by default. Under **Settings → Glowharp Pro**, enable **Test StoreKit** to use sandbox entitlements. Test adding a fourth scene, restoring a purchase, and switching widget sizes. Disable the switch to return to preview. The normal build has no override. Do not set PRO_FLAGS for public distribution.
+Internal TestFlight previews Pro by default. Under **Settings → Atlas Pro**, enable **Test StoreKit** to use sandbox entitlements. Test adding a fourth scene, restoring a purchase, and switching widget sizes. Disable the switch to return to preview. The normal build has no override. Do not set PRO_FLAGS for public distribution.
 
-In [App Store Connect](https://appstoreconnect.apple.com/apps), use the existing app record. The account holder must complete the Paid Apps Agreement, banking and tax setup. Under **Monetization → In-App Purchases**, create a **Non-Consumable** named **Glowharp Pro** with product ID `com.alfredx48.lightswitch.pro`. Add pricing (suggested US $4.99), localization and review information. Suggested description: “Save unlimited scenes and customize larger widgets.” Save without submitting. Without a configured product, free mode and restore remain available but purchase pricing cannot load. Confirm the public app name and check rights before distribution.
+In [App Store Connect](https://appstoreconnect.apple.com/apps), use the existing app record. The account holder must complete the Paid Apps Agreement, banking and tax setup. Under **Monetization → In-App Purchases**, create a **Non-Consumable** named **Atlas Pro** with product ID `com.alfredx48.lightswitch.pro`. Add pricing (suggested US $4.99), localization and review information. Suggested description: “Save unlimited scenes and customize larger widgets.” Save without submitting. Without a configured product, free mode and restore remain available but purchase pricing cannot load. Confirm the public app name and check rights before distribution.
 
 ## One-time setup
 
@@ -32,26 +32,26 @@ Push to main or use [Actions → iPhone → Run workflow](https://github.com/Alf
 
 ## One dashboard for both connections
 
-Tap the connection label under **Glowharp**. Choose **Phone** for direct control or **PC** for Windows. If the phone has no PC readings yet, tap **Check PC connection**. Under **Match PC lights to phone lights**, select the same physical bulb for each entry. Match lights before saving custom scenes so both connections can use the same names, rooms, favorites and scene assignments. A scene that needs an unavailable light stays hidden until its lights are available again.
+Tap the connection label under **Atlas**. Choose **Phone** for direct control or **PC** for Windows. If the phone has no PC readings yet, tap **Check PC connection**. Under **Match PC lights to phone lights**, select the same physical bulb for each entry. Match lights before saving custom scenes so both connections can use the same names, rooms, favorites and scene assignments. A scene that needs an unavailable light stays hidden until its lights are available again.
 
-**Automatic** prefers live Bluetooth connections to the selected lamps. Match every lamp first so both routes address the same lights. If any target lacks a ready connection, Glowharp sends the entire operation to the configured computer. If that computer fails the initial connection check, matched lights can still use direct phone control. Glowharp never replays a write over the other route. Windows-only scenes always require Windows.
+**Automatic** prefers live Bluetooth connections to the selected lamps. Match every lamp first so both routes address the same lights. If any target lacks a ready connection, Atlas sends the entire operation to the configured computer. If that computer fails the initial connection check, matched lights can still use direct phone control. Atlas never replays a write over the other route. Windows-only scenes always require Windows.
 
-You can pair one fallback computer at a time. For a Raspberry Pi running Glowharp Linux, run `./run phone-code` in an interactive terminal and restart its bridge. Choose **Home network** and pair using the Pi's LAN address and private code. The Apple Home widget always uses the HomeKit bridge.
+You can pair one fallback computer at a time. For a Raspberry Pi running Atlas Core, run `./run phone-code` in an interactive terminal and restart its bridge. Choose **Home network** and pair using the Pi's LAN address and private code. The Apple Home widget always uses the HomeKit bridge.
 
-Scenes saved on Windows remain available through the PC. Widgets, Shortcuts and Siri follow the same connection setting. Open Glowharp once after updating to refresh the widget choices. Unlock the iPhone for PC commands. Windows scenes can target all lights or a single lamp. For a room, use a built-in or phone-saved scene instead.
+Scenes saved on Windows remain available through the PC. Widgets, Shortcuts and Siri follow the same connection setting. Open Atlas once after updating to refresh the widget choices. Unlock the iPhone for PC commands. Windows scenes can target all lights or a single lamp. For a room, use a built-in or phone-saved scene instead.
 
 ## Pair and use
 
 Keep wall power on, close Hue and stand near the bulbs. Tap **Scan for bulbs**, allow Bluetooth and choose a device. Tap **Pair** if iOS asks. Use **Off** and **On** to identify it, then **… → Rename**. Repeat for other bulbs. **Remove** only clears the local record.
 
 - **All** reaches every saved bulb. **Toggle** turns the group off if any responding lamp is on, otherwise it turns the group on. A late lamp follows the same decision. The app saves only power readings confirmed by the bulb. Use **… → Check power** after another controller changes it.
-- Add the Glowharp widget. Choose **Edit Widget → Where** for one bulb, a room or all lights.
-- In Shortcuts, find Glowharp and choose **Turn On**, **Turn Off** or **Toggle**. Leave Light empty for all or select a bulb. Say “Siri, Glowharp glow” (on), “Glowharp blackout” (off) or “Glowharp flip” (toggle). If Siri chooses Apple Home, try “Run glow in Glowharp” or save a personal shortcut with a distinctive name like “Firefly time”. See **Siri & Shortcuts** in the app.
+- Add the Atlas widget. Choose **Edit Widget → Where** for one bulb, a room or all lights.
+- In Shortcuts, find Atlas and choose **Turn On**, **Turn Off** or **Toggle**. Leave Light empty for all or select a bulb. Say “Siri, Atlas glow” (on), “Atlas blackout” (off) or “Atlas flip” (toggle). If Siri chooses Apple Home, try “Run glow in Atlas” or save a personal shortcut with a distinctive name like “Firefly time”. See **Siri & Shortcuts** in the app.
 - In Control Center, tap **+ → Add a Control** and search for **Toggle All Lights**.
 
 ## Troubleshooting
 
-Check Bluetooth in Settings and allow Glowharp under Privacy & Security → Bluetooth. Move closer, close competing controllers and retry before considering a reset. An unreachable bulb and a busy bulb can look identical. For stale widgets, open the app once and remove and re-add the widget. Use **Debug log → Copy** to report issues. Look for “Intent started in app” and “confirmed=true”. If a build is missing, check Apple processing and the internal group assignment.
+Check Bluetooth in Settings and allow Atlas under Privacy & Security → Bluetooth. Move closer, close competing controllers and retry before considering a reset. An unreachable bulb and a busy bulb can look identical. For stale widgets, open the app once and remove and re-add the widget. Use **Debug log → Copy** to report issues. Look for “Intent started in app” and “confirmed=true”. If a build is missing, check Apple processing and the internal group assignment.
 
 Bluetooth protocol references include [HueBLE](https://github.com/flip-dots/HueBLE/tree/main/HueBLE) and [hue-ble-ctl](https://github.com/Mic92/hue-ble-ctl). The app uses CoreBluetooth directly.
 
@@ -69,11 +69,11 @@ Choose a color in **Widget layout** for a one-tap preset. If a setting fails, co
 
 Set each lamp using the live editor, then choose **Scenes → + → Create scene** to capture the last confirmed values. Or start with Sunset, Lagoon or Cinema. Adjust the individual lamps, name the scene and save. Editing a scene does not operate the bulbs. Tap its card to run it. **Edit** lets you rename it, replace its settings, mark it as a favorite or delete it.
 
-Try “Siri, Glowharp scene Sunset” after saving Sunset, or use **Run Scene** in Shortcuts. Scenes live in the app group on this phone. Missing bulbs are skipped and newly paired bulbs are left alone unless included. A scene only recalls settings that were known or explicitly chosen.
+Try “Siri, Atlas scene Sunset” after saving Sunset, or use **Run Scene** in Shortcuts. Scenes live in the app group on this phone. Missing bulbs are skipped and newly paired bulbs are left alone unless included. A scene only recalls settings that were known or explicitly chosen.
 
 ### Capture a Hue scene
 
-Activate a scene in Hue, let the bulbs settle, then close Hue. In Glowharp tap **Scenes → + → Capture Current Lights**. The app reads each saved bulb over Bluetooth without switching it. Review the draft, give it a name and save. This copies a static snapshot, including off states. It cannot copy a moving effect, the Hue gallery or the original scene name. **Scenes → + → Create scene** uses previously confirmed values instead.
+Activate a scene in Hue, let the bulbs settle, then close Hue. In Atlas tap **Scenes → + → Capture Current Lights**. The app reads each saved bulb over Bluetooth without switching it. Review the draft, give it a name and save. This copies a static snapshot, including off states. It cannot copy a moving effect, the Hue gallery or the original scene name. **Scenes → + → Create scene** uses previously confirmed values instead.
 
 If power is unconfirmed, close Hue and retry near the lamps. The app checks the combined Hue status when a direct power reply is malformed. Copy the debug log if the warning persists.
 
@@ -85,7 +85,7 @@ Page Light uses warm white at 2700 K. Three lamps use the first, middle and last
 
 ### Actions widget
 
-Add **Glowharp** in small (4 actions), medium (8) or large (16). Replace retired Light colors, Scenes or Actions widgets with this one. In the app, open **Widget layout**, choose a size, remove unwanted actions, add scenes and drag to reorder. Changes save automatically. For one of ten ready-made grids, hold a widget and choose **Edit Widget → Preset**. Each starts with one On/Off switch for **Where**, followed by 3, 7 or 15 scenes. Choosing **Custom** restores the previous actions. Medium and large presets require Pro. To override a single custom widget, choose **Edit Widget → Actions**. Clear that list to resume using the app layout. Try **On/Off**, **Daybreak** (Preset), **Apricot Lane** and **Tangerine**. Daybreak uses gold, warm white and cream at 100% with no animation.
+Add **Atlas** in small (4 actions), medium (8) or large (16). Replace retired Light colors, Scenes or Actions widgets with this one. In the app, open **Widget layout**, choose a size, remove unwanted actions, add scenes and drag to reorder. Changes save automatically. For one of ten ready-made grids, hold a widget and choose **Edit Widget → Preset**. Each starts with one On/Off switch for **Where**, followed by 3, 7 or 15 scenes. Choosing **Custom** restores the previous actions. Medium and large presets require Pro. To override a single custom widget, choose **Edit Widget → Actions**. Clear that list to resume using the app layout. Try **On/Off**, **Daybreak** (Preset), **Apricot Lane** and **Tangerine**. Daybreak uses gold, warm white and cream at 100% with no animation.
 
 To group bulbs, use **… → Rename or set room** on each lamp and enter the same room name. Rooms are local. Where defaults to all lights and limits every tile, including saved scenes and individual power actions. Choose **Selected location** for power actions that should follow Where. Edit unavailable tiles after removing a scene or renaming a room.
 
@@ -98,7 +98,7 @@ Tap the **All lights** power button. If any responding lamp is on, the group tur
 
 Tap the circular arrow or pull down on Home to read the lamps after using Hue. This reconnects and reads power plus available settings for lit lamps without writing. The time shown is the last power confirmation. A failed command can leave individual fields at their last confirmed values. Check **Settings → Detected controls** after connecting or refreshing.
 
-Check the Bluetooth logo or product specifications first. Zigbee-only bulbs require other hardware. Matter commissioning alone does not establish support for Hue Bluetooth commands. In Glowharp, use **Settings → Scan for bulbs**, select a nearby lamp and accept the iOS pairing request if shown. Do not reset a paired light just to test this app.
+Check the Bluetooth logo or product specifications first. Zigbee-only bulbs require other hardware. Matter commissioning alone does not establish support for Hue Bluetooth commands. In Atlas, use **Settings → Scan for bulbs**, select a nearby lamp and accept the iOS pairing request if shown. Do not reset a paired light just to test this app.
 
 The app checks each connected lamp's readable and writable characteristics for power, dimming, white temperature and XY color. A brightness-only lamp can still dim. A color command skips an unsupported lamp and reports the limitation. Actual behavior varies by hardware and firmware. Only the owner's three color lamps have been exercised on hardware so far. No firmware compatibility table has been verified.
 
@@ -113,6 +113,6 @@ The 24 covers are rendered from original vector geometry in [scripts/illustrate.
 
 In Settings → Add network light, enter a name and a private IPv4 address for a WiZ, LIFX or LAN-enabled Govee bulb. Enable local communication in WiZ or LAN Control in Govee Home, allow Local Network access, and reserve the bulb's address on your router. Use only a trusted LAN. Direct UDP control is unauthenticated. No network scan is performed.
 
-For Hue Bridge or Matter, set up the light in Home Assistant first. Choose Home Assistant and supply the trusted HTTPS origin (no path), a single light entity such as `light.desk`, and a long-lived token from a dedicated non-admin account. The token carries that account's permissions. Glowharp stores it in the iPhone Keychain. Removing the light deletes its local token. Revoke the token in Home Assistant when finished. Avoid adding the same physical lamp twice, including via groups.
+For Hue Bridge or Matter, set up the light in Home Assistant first. Choose Home Assistant and supply the trusted HTTPS origin (no path), a single light entity such as `light.desk`, and a long-lived token from a dedicated non-admin account. The token carries that account's permissions. Atlas stores it in the iPhone Keychain. Removing the light deletes its local token. Revoke the token in Home Assistant when finished. Avoid adding the same physical lamp twice, including via groups.
 
 Setup reads status before saving. Network lights use the regular controls, scenes and widgets. Models vary in supported settings, minimum brightness, color conversion and response time. A timeout or mismatch can occur after a command has taken effect. Refresh before retrying. Physical compatibility and timing have not been verified.

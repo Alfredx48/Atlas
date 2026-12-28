@@ -44,7 +44,7 @@ struct LightingAssistant: View {
                 Section {
                     Label("Qwen 3.5 4B on Windows", systemImage: "desktopcomputer")
                     if host.isEmpty {
-                        Text("Pair your Windows PC under Connection in Glowharp first.")
+                        Text("Pair your Windows PC under Connection in Atlas first.")
                     } else if lights.isEmpty && !working {
                         Button("Reconnect to PC") { job = Task { await load() } }
                     }
@@ -64,7 +64,7 @@ struct LightingAssistant: View {
                 } else if working { ProgressView("Checking PC…") }
                 if !message.isEmpty { Section { Text(message).foregroundStyle(Color.amber) } }
             }
-            .navigationTitle("Lighting assistant").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Atlas Intelligence").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { typing = false } }
             }
@@ -158,8 +158,8 @@ struct LightingAssistant: View {
         do {
             let reply = try await send(DesktopRequest(action: "list"))
             lights = reply.lamps
-            message = lights.isEmpty ? "Add lamps in Glowharp on Windows first." : ""
-        } catch { message = "Unlock your phone and check Windows Glowharp and your network or Tailscale connection." }
+            message = lights.isEmpty ? "Add lamps in Atlas Desktop first." : ""
+        } catch { message = "Unlock your phone and check Atlas Desktop and your network or Tailscale connection." }
     }
 
     private func apply(_ changes: [String: DesktopRequest.Change]) async -> Bool {

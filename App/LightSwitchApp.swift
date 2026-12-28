@@ -58,7 +58,7 @@ struct Home: View {
                     ContentUnavailableView {
                         Label("Sync", systemImage: "waveform")
                     } description: {
-                        Text("Connect to Glowharp on Windows to sync music, TV and light shows.")
+                        Text("Connect to Atlas Desktop to sync music, TV and light shows.")
                     } actions: { Button("Connection settings", action: configure) }
                 } else {
                     LightShows(host: host, lamps: nil, palette: nil).id(host)
@@ -79,7 +79,7 @@ struct Home: View {
                 VStack(alignment: .leading, spacing: 24) {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Glowharp").accessibilityAddTraits(.isHeader).font(.system(.largeTitle, design: .rounded, weight: .bold))
+                            Text("Atlas").accessibilityAddTraits(.isHeader).font(.system(.largeTitle, design: .rounded, weight: .bold))
                             Button(action: configure) {
                                 Label(connection, systemImage: hue.throughPC ? "desktopcomputer" : "iphone")
                                     .font(.caption.weight(.semibold)).foregroundStyle(Color.amber)
@@ -102,7 +102,7 @@ struct Home: View {
                         ContentUnavailableView {
                             Label(connection, systemImage: "desktopcomputer")
                         } description: {
-                            Text(hue.desktop == nil ? "Check sharing on your PC or choose Phone to use nearby lights." : "Add lights in Glowharp on Windows, then refresh.")
+                            Text(hue.desktop == nil ? "Check sharing on your PC or choose Phone to use nearby lights." : "Add lights in Atlas Desktop, then refresh.")
                         } actions: { Button("Connection settings", action: configure).foregroundStyle(Color.amber) }
                     } else if hue.bulbs.isEmpty {
                         VStack(spacing: 18) {
@@ -121,7 +121,7 @@ struct Home: View {
                         ScenesSection(hue: hue, dashboardVisible: $dashboardVisible, scenes: $scenes)
                         VStack(spacing: 10) {
                             HStack {
-                                Text("My lights").accessibilityAddTraits(.isHeader).font(.title2.bold())
+                                Text("Atlas Lights").accessibilityAddTraits(.isHeader).font(.title2.bold())
                                 Spacer()
                                 NavigationLink { settings } label: {
                                     Image(systemName: "plus").frame(width: 44, height: 44)
@@ -148,7 +148,7 @@ struct Home: View {
                 Button("Save") { hue.edit(bulb, name: name, room: room) }
                 Button("Cancel", role: .cancel) {}
             }
-            .confirmationDialog("Remove from Glowharp?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { bulb in
+            .confirmationDialog("Remove from Atlas?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { bulb in
                 Button("Remove \(bulb.name)", role: .destructive) { hue.edit(bulb, name: nil) }
             }
             .refreshable { await refresh() }
@@ -213,7 +213,7 @@ struct Home: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             } else {
-                Section("PC lights") { Text("Add and manage lamps in Glowharp on Windows. Match them under Connection to use your phone’s names and rooms.") }
+                Section("PC lights") { Text("Add and manage lamps in Atlas Desktop. Match them under Connection to use your phone’s names and rooms.") }
             }
             if !hue.bulbs.isEmpty {
                 Section("Detected controls") {
@@ -229,13 +229,13 @@ struct Home: View {
             Section {
                 Button { showPro = true } label: {
                     HStack {
-                        Label("Glowharp Pro", systemImage: "sparkles").font(.headline)
+                        Label("Atlas Pro", systemImage: "sparkles").font(.headline)
                         Spacer()
                         Text(store.isPro ? "Active" : "One-time upgrade").font(.caption)
                     }
                 }
             } footer: {
-                Text("Glowharp is an independent app for compatible Philips Hue Bluetooth lights. It is not affiliated with Signify.")
+                Text("Atlas is an independent app for compatible Philips Hue Bluetooth lights. It is not affiliated with Signify.")
             }
             Section("Personalize") {
                 NavigationLink { LayoutEditor(bulbs: hue.bulbs) } label: {
@@ -249,7 +249,7 @@ struct Home: View {
                 NavigationLink { DebugLog() } label: {
                     Label("Debug log", systemImage: "stethoscope")
                 }
-            } footer: { Text("Glowharp  ·  Build \(Diagnostics.build)") }
+            } footer: { Text("Atlas  ·  Build \(Diagnostics.build)") }
         }.navigationTitle("Settings")
             .safeAreaInset(edge: .bottom) { status }
     }

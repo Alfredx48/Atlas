@@ -10,7 +10,7 @@ settings:
     PRO_FLAGS: ""
     GENERATE_INFOPLIST_FILE: YES
     CODE_SIGN_ENTITLEMENTS: Shared/LightSwitch.entitlements
-    INFOPLIST_KEY_CFBundleDisplayName: Glowharp
+    INFOPLIST_KEY_CFBundleDisplayName: Atlas
 targets:
   LightSwitch:
     type: application
