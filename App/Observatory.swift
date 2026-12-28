@@ -48,3 +48,29 @@ struct Portal: View {
         }.buttonStyle(.plain).accessibilityElement(children: .combine)
     }
 }
+
+struct DeviceShortcuts: View {
+    @Environment(\.dynamicTypeSize) private var size
+    let sync, television, assistant, station: () -> Void
+    private var columns: [GridItem] {
+        Array(repeating: GridItem(.flexible()), count: size >= .xxLarge ? 1 : 2)
+    }
+    var body: some View {
+        LazyVGrid(columns:columns,spacing:10) {
+            shortcut("Sync","waveform",sync)
+            shortcut("TV remote","tv",television)
+            shortcut("Lighting AI","sparkles",assistant)
+            shortcut("PC","desktopcomputer",station)
+        }.buttonStyle(.plain)
+    }
+    private func shortcut(_ title: String,_ symbol: String,_ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title,systemImage:symbol).font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.amber).fixedSize(horizontal:false,vertical:true)
+                .padding(.horizontal,8).padding(.vertical,6)
+                .frame(maxWidth:.infinity,minHeight:46)
+                .background(Color.amber.opacity(0.14),in:RoundedRectangle(cornerRadius:18))
+                .contentShape(Rectangle())
+        }
+    }
+}

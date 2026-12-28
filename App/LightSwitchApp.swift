@@ -127,7 +127,7 @@ struct Home: View {
     private var lights: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 16) {
                     adaptiveHeader {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Devices").accessibilityAddTraits(.isHeader).font(.system(.largeTitle, design: .rounded, weight: .bold))
@@ -138,22 +138,15 @@ struct Home: View {
                             }.disabled(hue.busy || hue.draining).accessibilityHint("Choose a connection")
                         }
                         if !typeSize.isAccessibilitySize { Spacer() }
-                        HStack {
                         if !hue.bulbs.isEmpty {
                             Button { Task { await refresh() } } label: {
                                 Image(systemName: "arrow.clockwise").font(.title3)
                                     .frame(width: 44, height: 44).background(.white.opacity(0.08), in: Circle())
                             }.disabled(hue.busy).opacity(hue.busy ? 0.5 : 1).accessibilityLabel("Refresh all lights")
                         }
-
-                        }
                     }
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 260 : 135))]) {
-                        Button(action: openSync) { Label("Sync", systemImage: "waveform").frame(maxWidth:.infinity,minHeight:28) }
-                        Button { showTV = true } label: { Label("TV remote", systemImage: "tv").frame(maxWidth:.infinity,minHeight:28) }
-                        Button { lightingOpen = true } label: { Label("Lighting AI", systemImage: "sparkles").frame(maxWidth:.infinity,minHeight:28) }
-                        Button { stationOpen = true } label: { Label("PC", systemImage: "desktopcomputer").frame(maxWidth:.infinity,minHeight:28) }
-                    }.buttonStyle(.bordered).controlSize(.large).tint(Color.amber)
+                    DeviceShortcuts(sync:openSync, television:{ showTV = true },
+                                    assistant:{ lightingOpen = true }, station:{ stationOpen = true })
                     if hue.throughPC && hue.bulbs.isEmpty {
                         ContentUnavailableView {
                             Label(connection, systemImage: "desktopcomputer")

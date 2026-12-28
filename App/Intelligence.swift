@@ -58,7 +58,7 @@ struct ProcessingChoice: View {
             Picker("Process on",selection:$brain) {
                 ForEach(Brain.allCases) { model in Text(model.rawValue).tag(model) }
             }.pickerStyle(.segmented)
-            Label(brain == .phone ? "On this iPhone · Apple Intelligence" : "Paired PC · Ollama · Qwen 3.5 4B",systemImage:"lock.fill")
+            Label(brain == .phone ? "On this iPhone · Apple Intelligence" : "Desktop · Ollama · Qwen 3.5 4B",systemImage:"lock.fill")
                 .font(.footnote.weight(.medium)).foregroundStyle(Color.amber)
             if let reason = brain.availability { Text(reason).font(.footnote).foregroundStyle(.secondary) }
         }
@@ -87,7 +87,7 @@ struct Intelligence: View {
                 ScrollView {
                     VStack(alignment:.leading,spacing:20) {
                         ProcessingChoice(brain:$brain).disabled(job != nil)
-                        if turns.isEmpty {
+                        if turns.isEmpty && job == nil {
                             OrbitBanner(caption:"Private session",title:"Ask Atlas",detail:"Ask a question or draft a message. No tools or web access. Switching models starts a fresh chat.")
                         }
                         ForEach(turns) { turn in
@@ -106,7 +106,7 @@ struct Intelligence: View {
                         if !error.isEmpty { Text(error).foregroundStyle(.orange) }
                         Color.clear.frame(height:1).id("end")
                     }.padding(20)
-                }.onChange(of:turns.count) { proxy.scrollTo("end") }
+                }.onChange(of:job != nil) { proxy.scrollTo("end") }.onChange(of:turns.count) { proxy.scrollTo("end") }
             }
             .background(Color.midnight)
             .navigationTitle("Intelligence")
@@ -120,7 +120,7 @@ struct Intelligence: View {
             .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge:.bottom) {
                 HStack {
-                    TextField("Message Atlas",text:$draft,prompt:Text("Message Atlas").foregroundColor(.white.opacity(0.75)),axis:.vertical)
+                    TextField("Message Atlas",text:$draft,prompt:Text("Ask").foregroundColor(.white.opacity(0.75)),axis:.vertical)
                         .focused($typing).lineLimit(1...6).padding(12).background(Color.midnight,in:RoundedRectangle(cornerRadius:18))
                         .overlay(RoundedRectangle(cornerRadius:18).stroke(.white.opacity(0.34)))
                         .disabled(job != nil)
