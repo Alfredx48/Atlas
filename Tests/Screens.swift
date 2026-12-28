@@ -1,27 +1,24 @@
 import XCTest
+import UIKit
 
 final class Screens: XCTestCase {
-    @MainActor func testScreens() {
-        let app = XCUIApplication()
-        app.launch()
-        let tabs = app.tabBars.firstMatch.buttons
-        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 15))
-        for index in 0..<5 {
-            let button = tabs.element(boundBy: index)
-            button.tap()
-            Thread.sleep(forTimeInterval: 1)
-            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-            shot.name = button.label
+    @MainActor func testScreens() async throws {
+        try await Task.sleep(for:.seconds(2))
+        let window = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow)
+        let names = ["Home","Devices","Intelligence","Workspace","More","PC","TV","Scenes","Assistant"]
+        for (index,name) in names.enumerated() {
+            NotificationCenter.default.post(name:.init("Review"),object:index)
+            try await Task.sleep(for:.seconds(1))
+            let image = UIGraphicsImageRenderer(bounds:window.bounds).image { _ in
+                window.drawHierarchy(in:window.bounds,afterScreenUpdates:true)
+            }
+            let shot = XCTAttachment(image:image,quality:.original)
+            shot.name = name
             shot.lifetime = .keepAlways
             add(shot)
-            if index == 0 && app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Workstation")).firstMatch.exists {
-                app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Workstation")).firstMatch.tap()
-                Thread.sleep(forTimeInterval: 1)
-                let pc = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-                pc.name = "PC"
-                pc.lifetime = .keepAlways
-                add(pc)
-                app.buttons["Done"].firstMatch.tap()
+            if index >= 5 {
+                NotificationCenter.default.post(name:.init("Review"),object:0)
+                try await Task.sleep(for:.milliseconds(750))
             }
         }
     }
