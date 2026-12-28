@@ -2,6 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>INAlternativeAppNames</key><array><dict><key>INAlternativeAppName</key><string>Light Switch</string></dict></array>
+<key>NSMicrophoneUsageDescription</key><string>Music sync measures nearby sound while this screen is open. Only loudness levels go to your paired PC. Audio is not saved.</string>
 <key>NSCameraUsageDescription</key><string>TV sync samples colors from the center of your TV picture. Only colors go to your paired PC. No video is saved.</string>
 <key>NSLocalNetworkUsageDescription</key><string>Glowharp contacts your paired Windows PC, network lights or a Home Assistant server you add to read and change lighting.</string>
 <key>NSBluetoothAlwaysUsageDescription</key><string>Glowharp uses Bluetooth to find, pair with, and control nearby Hue bulbs.</string>

@@ -89,6 +89,9 @@ struct LightShows: View {
     @State private var seconds = 2
     @State private var status = ""
     @State private var busy = false
+    @State private var microphone: MicrophoneMeter?
+    @State private var loudness = 0
+    private var sampling: Bool { camera != nil || microphone != nil }
     @State private var camera: TVSampler?
     @State private var stream: Task<Void, Never>?
     private var custom: [String: DesktopRequest.Change] {
@@ -102,9 +105,18 @@ struct LightShows: View {
                     Picker("Show", selection: $style) {
                         ForEach(["Aurora","Sunset","Prism"], id: \.self) { Text($0) }
                         if !custom.isEmpty { Text("Assistant colors").tag("Custom") }
+                        Text("Music · PC audio").tag("PC audio")
+                        Text("Music · iPhone mic").tag("Microphone")
                         Text("TV sync · Camera").tag("TV")
                     }
-                    if style == "TV" {
+                    if style == "PC audio" {
+                        Text("Follow the default Windows audio output, even at low speaker volume. No microphone needed. Runs for up to one hour.")
+                    } else if style == "Microphone" {
+                        Text("Follow music in the room. Keep this screen open. Only loudness levels go to the PC. No audio is saved.")
+                        if microphone != nil {
+                            ProgressView("Microphone level", value: Double(loudness), total: 90)
+                        }
+                    } else if style == "TV" {
                         Text("Point the rear camera at the TV. Center the picture and keep Glowharp open. Only the average color goes to your PC.")
                         if let camera { CameraView(session: camera.session).frame(height: 240) }
                     } else {
@@ -113,21 +125,21 @@ struct LightShows: View {
                     }
                     Text(lamps.filter { style != "Custom" || custom[$0.id] != nil }.map(\.name).joined(separator: " · "))
                         .foregroundStyle(.secondary)
-                }.disabled(busy || camera != nil)
+                }.disabled(busy || sampling)
                 Section {
-                    Button("Start on PC") { start() }.disabled(busy || camera != nil || lamps.isEmpty)
+                    Button(style == "Microphone" ? "Start microphone sync" : "Start on PC") { start() }.disabled(busy || sampling || lamps.isEmpty)
                     Button("Stop show", role: .destructive) {
-                        stopCamera()
+                        stopSampling()
                         Task { await command(DesktopRequest(action: "stopShow")) }
-                    }.disabled(busy && camera == nil)
+                    }.disabled(busy && !sampling)
                     Text(status).foregroundStyle(Color.amber)
                 } footer: { Text("Stopping leaves the last colors in place. A new PC lighting command also ends the show.") }
             }
             .navigationTitle("Light shows")
             .toolbar { Button("Done") { dismiss() } }
             .task { if let state = try? await send(DesktopRequest(action: "list")), let active = state.showName { status = "Playing · " + active } }
-            .onDisappear { stopCamera() }
-            .onChange(of: phase) { if phase == .background, camera != nil { stopCamera(); status = "TV sync stopped." } }
+            .onDisappear { stopSampling() }
+            .onChange(of: phase) { if phase == .background, sampling { stopSampling(); status = "Sync stopped." } }
         }
     }
 
@@ -141,17 +153,58 @@ struct LightShows: View {
         do { status = try await send(request).message }
         catch { status = "Check Glowharp on the PC before retrying." }
     }
-    private func stopCamera() {
+    private func stopSampling() {
         stream?.cancel()
         camera?.stop()
-        if camera != nil { UIApplication.shared.isIdleTimerDisabled = false }
+        microphone?.stop()
+        if sampling { UIApplication.shared.isIdleTimerDisabled = false }
         camera = nil
+        microphone = nil
+        loudness = 0
     }
+    private func startMicrophone(_ request: DesktopRequest) {
+        let meter = MicrophoneMeter()
+        microphone = meter
+        status = "Starting microphone…"
+        stream = Task { @MainActor in
+            var id: String?
+            defer {
+                meter.stop()
+                if microphone === meter {
+                    microphone = nil
+                    UIApplication.shared.isIdleTimerDisabled = false
+                }
+                if let id { Task { _ = try? await send(DesktopRequest(action: "stopShow", target: id)) } }
+            }
+            do {
+                try await meter.start()
+                try Task.checkCancellation()
+                guard phase != .background else { return }
+                UIApplication.shared.isIdleTimerDisabled = true
+                let reply = try await send(request)
+                if reply.showName == "Microphone" { id = reply.showID }
+                try Task.checkCancellation()
+                status = reply.message
+                guard let session = id else { return }
+                while !Task.isCancelled {
+                    try await Task.sleep(for: .milliseconds(350))
+                    guard let level = meter.level() else { status = "Microphone interrupted. Restart sync."; return }
+                    loudness = level
+                    let result = try await send(DesktopRequest(action: "audioLevel", target: session, level: level))
+                    try Task.checkCancellation()
+                    if result.showID != session { status = "Music sync ended."; return }
+                }
+            } catch LinkError.auth { status = "Allow microphone access in Settings and check your PC pairing." }
+            catch { if !Task.isCancelled { status = "Check the microphone and Windows Glowharp, then restart sync." } }
+        }
+    }
+
     private func start() {
         let ids = lamps.map(\.id).filter { style != "Custom" || custom[$0] != nil }
         let request = DesktopRequest(action: "show", level: seconds, scene: style,
                                      changes: style == "Custom" ? custom : nil,
                                      assistant: AssistantQuery(mode: "Show", prompt: "", targets: ids))
+        if style == "Microphone" { startMicrophone(request); return }
         guard style == "TV" else { Task { await command(request) }; return }
         let sampler = TVSampler()
         camera = sampler
