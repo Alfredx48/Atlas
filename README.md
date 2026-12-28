@@ -14,7 +14,7 @@ In [App Store Connect](https://appstoreconnect.apple.com/apps), use the existing
 
 1. On the same [Apple Developer team](https://developer.apple.com/account/resources/identifiers/list) as SCI Club, register App Group `group.com.alfredx48.lightswitch`. Register explicit App IDs `com.alfredx48.lightswitch` and `com.alfredx48.lightswitch.widget`. Enable App Groups on both, configure the group on each and save.
 2. In [App Store Connect](https://appstoreconnect.apple.com/apps), create one iOS app using the first ID, a unique name and SKU `LightSwitch-001`. Under TestFlight create an internal group, enable automatic distribution and add yourself.
-3. Add these five environment secrets under [Settings → Environments → app-store](https://github.com/Alfredx48/LightSwitch/settings/environments/32010437787/edit). Only main can use this environment. No separate Team ID is needed.
+3. Add these five environment secrets under [Settings → Environments → app-store](https://github.com/Alfredx48/Atlas/settings/environments/32010437787/edit). Only main can use this environment. No separate Team ID is needed.
 
 | Secret | Source |
 |---|---|
@@ -28,7 +28,7 @@ GitHub cannot show existing secret values. Use the originals from secure storage
 
 ## Install and release
 
-Push to main or use [Actions → iPhone → Run workflow](https://github.com/Alfredx48/LightSwitch/actions/workflows/ios.yml) on main. XcodeGen and Xcode 26.6 run on macOS. Fastlane takes the latest TestFlight number plus one and requests internal-only export. It can create matching profiles for these two IDs. Never force profile renewal. Check both the Actions result and Apple processing. Install from TestFlight and repeat before 90 days elapse.
+Push to main or use [Actions → iPhone → Run workflow](https://github.com/Alfredx48/Atlas/actions/workflows/ios.yml) on main. XcodeGen and Xcode 26.6 run on macOS. Fastlane takes the latest TestFlight number plus one and requests internal-only export. It can create matching profiles for these two IDs. Never force profile renewal. Check both the Actions result and Apple processing. Install from TestFlight and repeat before 90 days elapse.
 
 ## One dashboard for both connections
 
