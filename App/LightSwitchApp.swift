@@ -50,6 +50,7 @@ struct Home: View {
     @State private var scenes: [LightScene] = []
 
     @State private var syncOpen = false
+    @State private var stationOpen = false
     @State private var galleryOpen = false
     @State private var lightingOpen = false
 
@@ -67,6 +68,7 @@ struct Home: View {
         .fontDesign(.rounded).tint(Color.amber)
         .sensoryFeedback(.selection, trigger: tab)
         .sheet(isPresented: $showTV) { AtlasTVRemote() }
+        .sheet(isPresented: $stationOpen) { Station() }
         .sheet(isPresented: $galleryOpen) { NavigationStack { SceneGallery(hue: hue, scenes: $scenes).toolbar { Button("Done") { galleryOpen = false } } } }
         .sheet(isPresented: $lightingOpen) { LightingAssistant(hue: hue, scenes: $scenes).id(host) }
         .sheet(isPresented: $syncOpen) { LightShows(host: host, lamps: nil, palette: nil).id(host) }
@@ -86,6 +88,7 @@ struct Home: View {
                     Text("Quick access").font(.title2.bold()).padding(.vertical, 6).accessibilityAddTraits(.isHeader)
                     Portal(icon: "lightbulb.2.fill", title: "Lights", detail: hue.bulbs.isEmpty ? "Set up a light" : "\(hue.bulbs.filter { $0.isOn }.count) of \(hue.bulbs.count) on · Last known") { tab = 1 }
                     Portal(icon: "tv", title: "TV remote", detail: "LG webOS via Atlas Core") { showTV = true }
+                    Portal(icon: "desktopcomputer", title: "Workstation", detail: "PC controls and T3 Code") { stationOpen = true }
                     Portal(icon: "waveform", title: "Sync", detail: host.isEmpty ? "Connect a controller" : "Music, shows and screen") { openSync() }
                     Portal(icon: "swatchpalette", title: "Scenes", detail: "Browse the gallery") { galleryOpen = true }
                 }.padding(20)
@@ -127,6 +130,7 @@ struct Home: View {
                         Button { galleryOpen = true } label: { Label("Scenes", systemImage: "swatchpalette") }
                         Button { showTV = true } label: { Label("TV remote", systemImage: "tv") }
                         Button { lightingOpen = true } label: { Label("Lighting AI", systemImage: "sparkles") }
+                        Button { stationOpen = true } label: { Label("PC", systemImage: "desktopcomputer") }
                     }.buttonStyle(.bordered).controlSize(.large).tint(Color.amber)
                     if hue.throughPC && hue.bulbs.isEmpty {
                         ContentUnavailableView {
