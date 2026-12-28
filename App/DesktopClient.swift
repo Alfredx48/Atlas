@@ -27,6 +27,8 @@ struct DesktopState: Decodable {
     let recipes: [Recipe]
     let proposal: AssistantProposal?
     let homeAddress: String?
+    let showName: String?
+    let showID: String?
     var usedHomeWiFi: Bool?
 }
 

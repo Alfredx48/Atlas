@@ -13,6 +13,8 @@ struct LightingAssistant: View {
     @State private var lights: [DesktopState.Lamp] = []
     @State private var draft: LightScene?
     @State private var pcProposal: AssistantProposal?
+    @State private var palette: AssistantProposal?
+    @State private var shows = false
     @State private var name = ""
     @State private var message = ""
     @State private var working = false
@@ -45,6 +47,7 @@ struct LightingAssistant: View {
                     Text("Previews use your paired PC, even in Phone mode. Nothing changes until you tap Apply.")
                 }
                 if !lights.isEmpty {
+                    Button { shows = true } label: { Label("Light shows and TV sync", systemImage: "play.rectangle") }.disabled(working || applying)
                     inputs.disabled(working || applying)
                     if working { ProgressView("Preparing preview…") }
                     if let draft { review(draft) }
@@ -59,6 +62,7 @@ struct LightingAssistant: View {
             .interactiveDismissDisabled(applying)
             .task { if !host.isEmpty && lights.isEmpty { await load() } }
             .onDisappear { job?.cancel() }
+            .sheet(isPresented: $shows) { LightShows(host: host, lamps: selected, palette: palette) }
             .sheet(isPresented: $showPro) { ProSheet() }
         }.tint(Color.amber).preferredColorScheme(.dark)
     }
@@ -149,7 +153,7 @@ struct LightingAssistant: View {
         return parts.joined(separator: " · ")
     }
 
-    private func reset() { draft = nil; pcProposal = nil; message = "" }
+    private func reset() { draft = nil; palette = nil; pcProposal = nil; message = "" }
 
     private func send(_ request: DesktopRequest) async throws -> DesktopState {
         guard let key = DesktopClient.savedKey() else { throw LinkError.auth }
@@ -186,6 +190,7 @@ struct LightingAssistant: View {
             do {
                 let reviewed = try proposal.review(targets: query.targets, bulbs: hue.bulbs, links: .saved,
                                                    desktop: response.lamps)
+                palette = proposal
                 pcProposal = reviewed.viaPC ? proposal : nil
                 draft = reviewed.plan
                 name = proposal.title
