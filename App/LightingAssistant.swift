@@ -5,7 +5,6 @@ import AppIntents
 struct LightingAssistant: View {
     @ObservedObject var hue: HueController
     @Binding var scenes: [LightScene]
-    @Environment(\.dismiss) private var dismiss
     @AppStorage("desktopAddress") private var host = ""
     @State private var mode = "Command"
     @State private var prompt = ""
@@ -67,7 +66,6 @@ struct LightingAssistant: View {
             }
             .navigationTitle("Lighting assistant").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() }.disabled(working) }
                 ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { typing = false } }
             }
             .interactiveDismissDisabled(working)

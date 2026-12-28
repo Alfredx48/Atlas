@@ -81,7 +81,9 @@ private struct CameraView: UIViewRepresentable {
 
 struct LightShows: View {
     let host: String
-    let lamps: [DesktopState.Lamp]
+    let lamps: [DesktopState.Lamp]?
+    @State private var discovered: [DesktopState.Lamp] = []
+    private var targets: [DesktopState.Lamp] { lamps ?? discovered }
     let palette: AssistantProposal?
     @Environment(\.scenePhase) private var phase
     @Environment(\.dismiss) private var dismiss
@@ -110,9 +112,9 @@ struct LightShows: View {
                         Text("TV sync · Camera").tag("TV")
                     }
                     if style == "PC audio" {
-                        Text("Follow the default Windows audio output, even at low speaker volume. No microphone needed. Runs for up to one hour.")
+                        Text("Change colors on beats from the default Windows audio output, even at low speaker volume. No microphone needed. Runs for up to one hour.")
                     } else if style == "Microphone" {
-                        Text("Follow music in the room. Keep this screen open. Only loudness levels go to the PC. No audio is saved.")
+                        Text("Follow beats in the room. Keep this screen open. Only loudness levels go to the PC. No audio is saved.")
                         if microphone != nil {
                             ProgressView("Microphone level", value: Double(loudness), total: 90)
                         }
@@ -123,11 +125,11 @@ struct LightShows: View {
                         Stepper("Step every \(seconds) s", value: $seconds, in: 1...10)
                         Text("Your PC runs the show for up to one hour, even if you close the app.")
                     }
-                    Text(lamps.filter { style != "Custom" || custom[$0.id] != nil }.map(\.name).joined(separator: " · "))
+                    Text(targets.filter { style != "Custom" || custom[$0.id] != nil }.map(\.name).joined(separator: " · "))
                         .foregroundStyle(.secondary)
                 }.disabled(busy || sampling)
                 Section {
-                    Button(style == "Microphone" ? "Start microphone sync" : "Start on PC") { start() }.disabled(busy || sampling || lamps.isEmpty)
+                    Button(style == "Microphone" ? "Start microphone sync" : "Start on PC") { start() }.disabled(busy || sampling || targets.isEmpty)
                     Button("Stop show", role: .destructive) {
                         stopSampling()
                         Task { await command(DesktopRequest(action: "stopShow")) }
@@ -135,11 +137,25 @@ struct LightShows: View {
                     Text(status).foregroundStyle(Color.amber)
                 } footer: { Text("Stopping leaves the last colors in place. A new PC lighting command also ends the show.") }
             }
-            .navigationTitle("Light shows")
-            .toolbar { Button("Done") { dismiss() } }
-            .task { if let state = try? await send(DesktopRequest(action: "list")), let active = state.showName { status = "Playing · " + active } }
+            .navigationTitle(lamps == nil ? "Sync" : "Light shows")
+            .toolbar {
+                if lamps != nil { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            }
+            .task { await reload() }
+            .refreshable { if !sampling && !busy { await reload() } }
             .onDisappear { stopSampling() }
             .onChange(of: phase) { if phase == .background, sampling { stopSampling(); status = "Sync stopped." } }
+        }
+    }
+
+    private func reload() async {
+        do {
+            let state = try await send(DesktopRequest(action: "list"))
+            guard !Task.isCancelled, !busy, !sampling else { return }
+            discovered = state.lamps
+            status = state.showName.map { "Playing · " + $0 } ?? (targets.isEmpty ? "Add lamps on your PC first." : "")
+        } catch {
+            if !Task.isCancelled { status = "Check Glowharp on your PC and pull down to retry." }
         }
     }
 
@@ -187,7 +203,7 @@ struct LightShows: View {
                 status = reply.message
                 guard let session = id else { return }
                 while !Task.isCancelled {
-                    try await Task.sleep(for: .milliseconds(350))
+                    try await Task.sleep(for: .milliseconds(80))
                     guard let level = meter.level() else { status = "Microphone interrupted. Restart sync."; return }
                     loudness = level
                     let result = try await send(DesktopRequest(action: "audioLevel", target: session, level: level))
@@ -200,7 +216,7 @@ struct LightShows: View {
     }
 
     private func start() {
-        let ids = lamps.map(\.id).filter { style != "Custom" || custom[$0] != nil }
+        let ids = targets.map(\.id).filter { style != "Custom" || custom[$0] != nil }
         let request = DesktopRequest(action: "show", level: seconds, scene: style,
                                      changes: style == "Custom" ? custom : nil,
                                      assistant: AssistantQuery(mode: "Show", prompt: "", targets: ids))

@@ -44,7 +44,36 @@ struct Home: View {
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    @SceneStorage("glowharp.tab") private var tab = 0
+    @AppStorage("desktopAddress") private var host = ""
+    @State private var scenes: [LightScene] = []
+
     var body: some View {
+        TabView(selection: $tab) {
+            lights.tabItem { Label("Lights", systemImage: "lightbulb.fill") }.tag(0)
+            NavigationStack { SceneGallery(hue: hue, scenes: $scenes) }
+                .tabItem { Label("Scenes", systemImage: "square.grid.2x2.fill") }.tag(1)
+            Group {
+                if host.isEmpty {
+                    ContentUnavailableView {
+                        Label("Sync", systemImage: "waveform")
+                    } description: {
+                        Text("Connect to Glowharp on Windows to sync music, TV and light shows.")
+                    } actions: { Button("Connection settings", action: configure) }
+                } else {
+                    LightShows(host: host, lamps: nil, palette: nil).id(host)
+                }
+            }.tabItem { Label("Sync", systemImage: "waveform") }.tag(2)
+            LightingAssistant(hue: hue, scenes: $scenes).id(host)
+                .tabItem { Label("Assistant", systemImage: "sparkles") }.tag(3)
+            NavigationStack { settings }
+                .tabItem { Label("Settings", systemImage: "gearshape.fill") }.tag(4)
+        }
+        .tint(Color.amber)
+        .onAppear { if let saved = try? LightScene.read() { scenes = saved } }
+    }
+
+    private var lights: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
@@ -89,7 +118,7 @@ struct Home: View {
                         }.frame(maxWidth: .infinity).padding(.vertical, 60)
                     } else {
                         allLights
-                        ScenesSection(hue: hue, dashboardVisible: $dashboardVisible)
+                        ScenesSection(hue: hue, dashboardVisible: $dashboardVisible, scenes: $scenes)
                         VStack(spacing: 10) {
                             HStack {
                                 Text("My lights").accessibilityAddTraits(.isHeader).font(.title2.bold())
@@ -98,7 +127,9 @@ struct Home: View {
                                     Image(systemName: "plus").frame(width: 44, height: 44)
                                 }.accessibilityLabel("Add a light")
                             }
-                            ForEach(hue.bulbs) { bulb in bulbRow(bulb) }
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 260 : 102), spacing: 10)], spacing: 10) {
+                                ForEach(hue.bulbs) { bulb in bulbRow(bulb) }
+                            }
                         }
                     }
                 }
@@ -327,52 +358,49 @@ struct Home: View {
     private func bulbRow(_ bulb: Bulb) -> some View {
         let title = bulb.label(in: hue.bulbs)
         let id = bulb.id.uuidString
-        return adaptiveRow {
+        return VStack(spacing: 5) {
             Button {
                 editor = EditorTarget(id: id, title: title, draft: bulb.editorLook)
             } label: {
-                HStack(spacing: 12) {
-                    LampMark(color: bulb.glow, lit: bulb.isOn)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(title).font(.headline).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-                        HStack(spacing: 4) {
-                            Text(bulb.isOn ? "On" : "Off")
-                            if bulb.isOn, let brightness = bulb.brightness { Text("· \(Int(brightness.rounded()))%") }
-                            if !typeSize.isAccessibilitySize {
-                                Text("·")
-                                Text(bulb.confirmed, style: .relative)
+                VStack(spacing: 6) {
+                    LampMark(color: bulb.glow, lit: bulb.isOn, size: 42)
+                    Text(title).font(.headline).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                        .minimumScaleFactor(0.8).multilineTextAlignment(.center)
+                    if hue.unreachable.contains(bulb.id) {
+                        Text("Last known").foregroundStyle(Color.amber)
+                        Text(bulb.confirmed, style: .relative)
+                    } else if bulb.isOn, let brightness = bulb.brightness {
+                        Text("\(Int(brightness.rounded()))%")
+                    } else { Text(bulb.isOn ? "On" : "Off") }
+                }.font(.caption).frame(maxWidth: .infinity, minHeight: 104).contentShape(Rectangle())
+            }.disabled(hue.busy).accessibilityHint("Adjust color and brightness")
+            Divider()
+            HStack(spacing: 0) {
+                Menu {
+                    Button("Turn on") { Task { await hue.run(.on, id: id) } }
+                    Button("Turn off") { Task { await hue.run(.off, id: id) } }
+                    if !hue.throughPC { Button("Rename or set room") { name = bulb.name; room = bulb.room ?? ""; editing = bulb } }
+                    NavigationLink("Set scene") {
+                        SceneGallery(hue: hue, scenes: .constant([]), target: bulb.id)
+                    }
+                    if let names = hue.desktop?.scenes, !names.isEmpty {
+                        Menu("Saved on PC") {
+                            ForEach(names, id: \.self) { name in
+                                Button(name) { Task { await hue.applySavedPC(name, to: bulb.id) } }
                             }
-                        }.font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.75)
-                        if hue.unreachable.contains(bulb.id) {
-                            Label("Last known", systemImage: "exclamationmark.triangle")
-                                .font(.caption).foregroundStyle(Color.amber)
                         }
                     }
-                    Spacer(minLength: 0)
-                }.contentShape(Rectangle())
-            }.disabled(hue.busy).opacity(hue.busy ? 0.5 : 1).accessibilityHint("Adjust color and brightness")
-            Menu {
-                Button("Turn on") { Task { await hue.run(.on, id: id) } }
-                Button("Turn off") { Task { await hue.run(.off, id: id) } }
-                if !hue.throughPC { Button("Rename or set room") { name = bulb.name; room = bulb.room ?? ""; editing = bulb } }
-                NavigationLink("Set scene") {
-                    SceneGallery(hue: hue, scenes: .constant([]), target: bulb.id)
-                }
-                if let names = hue.desktop?.scenes, !names.isEmpty {
-                    Menu("Saved on PC") {
-                        ForEach(names, id: \.self) { name in
-                            Button(name) { Task { await hue.applySavedPC(name, to: bulb.id) } }
-                        }
-                    }
-                }
-                Button("Check power") { Task { await hue.run(.on, id: id, capture: true) } }
-                if !hue.throughPC { Button("Remove", role: .destructive) { removing = bulb } }
-            } label: {
-                Image(systemName: "ellipsis").frame(width: 44, height: 44).foregroundStyle(.secondary)
-            }.disabled(hue.busy).opacity(hue.busy ? 0.5 : 1).accessibilityLabel("Manage \(title)")
-            power(id, title: title, lit: bulb.isOn, color: bulb.glow, size: 44)
+                    Button("Check power") { Task { await hue.run(.on, id: id, capture: true) } }
+                    if !hue.throughPC { Button("Remove", role: .destructive) { removing = bulb } }
+                } label: {
+                    Image(systemName: "ellipsis").frame(width: 44, height: 44).foregroundStyle(.secondary)
+                }.disabled(hue.busy).opacity(hue.busy ? 0.5 : 1).accessibilityLabel("Manage \(title)")
+                power(id, title: title, lit: bulb.isOn, color: bulb.glow, size: 44)
+            }
         }
-        .padding(15).background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 23))
+        .padding(.vertical, 10).padding(.horizontal, 5)
+        .background(LinearGradient(colors: [bulb.glow.opacity(bulb.isOn ? 0.38 : 0.12), .white.opacity(0.065)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 20))
     }
 
     private var discovery: some View {
