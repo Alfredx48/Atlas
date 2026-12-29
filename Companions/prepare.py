@@ -20,11 +20,12 @@ if __name__=="__main__":
         }
 ''')
     shutil.copy(here/"PrivateChat.cs",windows)
-    insert(windows/"PhoneRemote.cs",'        if (request.Action=="list")', '''        if (request.Action=="privateChat") return State("Private chat") with { ChatText=await PrivateChat.Answer(request.Scene,token) };
+    insert(windows/"PhoneRemote.cs",'        if (request.Action=="list")', '''        if (request.Action=="privateChatModel") return State("Private chat") with { ChatText=await PrivateChat.Answer(request.Scene,token,request.Target) };
+        if (request.Action=="privateChat") return State("Private chat") with { ChatText=await PrivateChat.Answer(request.Scene,token) };
 ''')
     server=windows/"PhoneServer.cs"
-    updated=(server.read_text().replace('string? ShowID=null);','string? ShowID=null,string? ChatText=null);').replace('request.Action=="preview" ? 130','request.Action is "preview" or "privateChat" ? 130'))
-    if "string? ChatText=null" not in updated or 'or "privateChat" ? 130' not in updated:
+    updated=(server.read_text().replace('string? ShowID=null);','string? ShowID=null,string? ChatText=null);').replace('request.Action=="preview" ? 130','request.Action is "preview" or "privateChat" or "privateChatModel" ? 130'))
+    if "string? ChatText=null" not in updated or 'or "privateChat" or "privateChatModel" ? 130' not in updated:
         raise ValueError("Incompatible phone server")
     server.write_text(updated)
     shutil.copy(here/"Nearby.cs",windows)

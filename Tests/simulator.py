@@ -49,19 +49,19 @@ s=p.read_text().replace('    let connect:', '''    private var fixture: Bool { U
     let connect:''').replace('{ DesktopClient.desktopHost.map','{ fixture || (DesktopClient.desktopHost.map').replace('{ DesktopClient.coreHost.map','{ fixture || (DesktopClient.coreHost.map').replace('!= nil } ?? false }','!= nil } ?? false) }')
 p.write_text(s.replace('guard phase == .active, paired else { return }','if fixture { snapshot = Snapshot(uptime:123,scripts:["Check project"]); return }; return'))
 p=Path("App/Intelligence.swift")
-s=p.read_text().replace('            .onChange(of:chat.brain)', '''            .onReceive(NotificationCenter.default.publisher(for:.init("Fixture"))) { event in
+s=p.read_text().replace('            .onAppear { chat.refresh() }', '''            .onReceive(NotificationCenter.default.publisher(for:.init("Fixture"))) { event in
                 let page = event.object as! Int
                 chat.job?.cancel()
                 chat.job = nil
                 chat.error = ""
                 chat.draft = ""
-                chat.turns = []
-                if page == 15 { chat.turns = [Conversation.Turn(question:"How can I organize my notes?", answer:"Start with a short title. Keep decisions and next steps together.",model:.phone)] }
+                chat.history.turns = []
+                if page == 15 { chat.history.turns = [ChatTurn(thread:chat.thread,question:"How can I organize my notes?", answer:"Start with a short title. Keep decisions and next steps together.",model:.phone)] }
                 if page == 16 { chat.draft = "Summarize my ideas"; chat.job = Task { try? await Task.sleep(for:.seconds(30)) } }
                 if page == 17 { chat.error = "No reply. Check availability or shorten your message." }
                 if page == 18 { chat.brain = .desktop }
             }
-            .onChange(of:chat.brain)''')
+            .onAppear { chat.refresh() }''')
 p.write_text(s)
 p=Path("App/Workspace.swift")
 s=p.read_text().replace('            .onAppear(perform:reload)','''            .onAppear(perform:reload)

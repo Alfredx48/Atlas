@@ -231,7 +231,7 @@ enum DesktopClient {
         }
         timeout.cancel()
         let replyTimeout = DispatchWorkItem { connection.cancel() }
-        queue.asyncAfter(deadline: .now() + (["preview","privateChat"].contains(request.action) ? 135 : (request.action == "list" ? (home ? 1.5 : 8) : 48)), execute: replyTimeout)
+        queue.asyncAfter(deadline: .now() + (["preview","privateChat","privateChatModel"].contains(request.action) ? 135 : (request.action == "list" ? (home ? 1.5 : 8) : 48)), execute: replyTimeout)
         defer { replyTimeout.cancel() }
         let header = try await receive(4)
         let size = header.reduce(0) { $0 * 256 + Int($1) }

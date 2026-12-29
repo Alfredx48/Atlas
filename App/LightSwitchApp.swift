@@ -16,6 +16,15 @@ struct LightSwitchApp: App {
         UnifiedHome(phone: hue)
             .environmentObject(conversation)
             .preferredColorScheme(.dark).tint(Color.amber)
+            .task(id:phase) {
+                guard phase == .active else { return }
+                while !Task.isCancelled {
+                    conversation.refresh()
+                    let next = conversation.history.turns.map(\.expires).min()?.timeIntervalSinceNow ?? 60
+                    do { try await Task.sleep(for:.seconds(max(0.1,min(next,60)))) }
+                    catch { return }
+                }
+            }
             .onChange(of: phase, initial: true) { _, next in
                 if next != .inactive { NearbyControllers.shared.active(next == .active) }
                 if next == .active { Task { await ProStore.shared.refresh() } }
