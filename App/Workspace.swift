@@ -74,14 +74,15 @@ struct Workspace: View {
                 }
             }.scrollContentBackground(.hidden).background(Color.midnight)
             .navigationTitle("Workspace").searchable(text:$search,prompt:"Find a note")
-            .toolbar { Button { editing = Memo() } label: { Image(systemName:"square.and.pencil") }.accessibilityLabel("New note") }
+            .toolbar {
+                NavigationLink { RecentNotes() } label: { Image(systemName:"trash").accessibilityLabel("Recently deleted") }
+                Button { editing = Memo() } label: { Image(systemName:"square.and.pencil") }.accessibilityLabel("New note") }
             .onAppear(perform:reload)
             .sheet(item:$editing,onDismiss:reload) { note in NoteDesk(note:note) }
-            .confirmationDialog("Delete this note and its audio?",isPresented:Binding(get:{deleting != nil},set:{if !$0 { deleting=nil }}),titleVisibility:.visible,presenting:deleting) { note in
+            .confirmationDialog("Move this note and its audio to Recently Deleted for 30 days?",isPresented:Binding(get:{deleting != nil},set:{if !$0 { deleting=nil }}),titleVisibility:.visible,presenting:deleting) { note in
                 Button("Delete",role:.destructive) {
                     do {
-                        if note.hasAudio { try FileManager.default.removeItem(at:note.audio) }
-                        try FileManager.default.removeItem(at:note.file)
+                        try ArchivedMemo.archive(note)
                         reload()
                     } catch { self.error = "Couldn’t remove this note." }
                 }
@@ -91,6 +92,7 @@ struct Workspace: View {
     private func reload() {
         do {
             var skipped = 0
+            _ = try? ArchivedMemo.items()
             notes = try Memo.read(skipped:&skipped)
             error = skipped == 0 ? "" : skipped == 1 ? "One note couldn’t be read. Its file is still in place." : "Couldn’t read \(skipped) saved notes. Files were left in place."
         }
