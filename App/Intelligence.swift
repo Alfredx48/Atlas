@@ -4,6 +4,9 @@ import FoundationModels
 extension Brain {
     var availability: String? {
         switch self {
+        case .tiny, .small, .medium:
+            guard let host=DesktopClient.coreHost, DesktopClient.savedKey(for:host) != nil else {return "Pair Atlas Core first."}
+            return nil
         case .phone:
             if #available(iOS 26.0, *) {
                 if case .available = SystemLanguageModel.default.availability { return nil }
@@ -19,11 +22,37 @@ extension Brain {
     }
 
     func chatRequest(_ text: String) -> DesktopRequest {
-        DesktopRequest(action:"privateChatModel",target:tag,scene:text)
+        if isPi {return .init(action:"coreChat",target:text,scene:"ask")}
+        return DesktopRequest(action:"privateChatModel",target:tag,scene:text)
+    }
+
+    static func availablePi() async -> Brain? {
+        guard let host=DesktopClient.coreHost,let key=DesktopClient.savedKey(for:host),
+              let reply=try? await DesktopClient.send(.init(action:"coreChat",scene:"status"),host:host,key:key,allowFallback:false),
+              reply.isCore,reply.ai?.ready==true,let name=reply.ai?.model else {return nil}
+        return Brain(rawValue:"Pi · "+name)
     }
 
     func answer(_ text: String) async throws -> String {
         switch self {
+        case .tiny,.small,.medium:
+            guard text.utf8.count<=2400,try JSONEncoder().encode(chatRequest(text)).count<=4068 else {throw WritingError.pi("Shorten your question for Atlas Core.")}
+            guard let host=DesktopClient.coreHost,let key=DesktopClient.savedKey(for:host),
+                  await Brain.availablePi()==self else {throw WritingError.pi("This Pi model is unavailable.")}
+            var request=chatRequest(text)
+            let deadline=ContinuousClock.now.advanced(by:.seconds(100))
+            while ContinuousClock.now<deadline {
+                try Task.checkCancellation()
+                let result=try await DesktopClient.send(request,host:host,key:key,allowFallback:false)
+                guard result.isCore,let ai=result.ai,ai.ready,let name=ai.model,"Pi · "+name==rawValue else {
+                    throw WritingError.pi(result.ai?.error != nil ? result.message : "Check the model on Atlas Core.")
+                }
+                if ai.pending==false,let answer=result.chatText {return answer}
+                guard let job=ai.job,ai.pending==true else {throw LinkError.response}
+                request = .init(action:"coreChat",target:job,scene:"result")
+                try await Task.sleep(for:.milliseconds(1500))
+            }
+            throw WritingError.pi("Atlas Core took too long. Try a shorter question.")
         case .phone:
             if #available(iOS 26.0, *) {
                 let session = LanguageModelSession(instructions: "Answer or edit text. You cannot take actions or access devices. Be concise.")
@@ -42,9 +71,10 @@ extension Brain {
 }
 
 enum WritingError: LocalizedError {
-    case length, desktop
+    case length, desktop, pi(String)
     var errorDescription: String? {
         switch self {
+        case .pi(let message): return message
         case .length: return "Too long for Desktop. Shorten the text or choose iPhone."
         case .desktop: return "Update Atlas Desktop and check the local Ollama model."
         }
@@ -53,14 +83,22 @@ enum WritingError: LocalizedError {
 
 struct ProcessingChoice: View {
     @Binding var brain: Brain
+    @State private var pi:Brain?
     @State private var lastDesktop = Brain.desktop
     var body: some View {
         VStack(alignment:.leading,spacing:10) {
-            Picker("Process on",selection:Binding(get:{ brain != .phone },set:{ if brain != .phone { lastDesktop = brain }; brain = $0 ? lastDesktop : .phone })) {
-                Text("iPhone").tag(false)
-                Text("Desktop").tag(true)
-            }.pickerStyle(.segmented)
-            if brain != .phone {
+            Picker("Process on",selection:Binding(get:{brain.isPi ? 2 : brain == .phone ? 0 : 1},set:{choice in
+                if brain.tag != nil {lastDesktop=brain}
+                if choice==0 {brain = .phone}
+                else if choice==1 {brain=lastDesktop}
+                else if let pi {brain=pi}
+            })) {
+                Text("iPhone").tag(0)
+                Text("Desktop").tag(1)
+                if pi != nil || brain.isPi {Text("Pi").tag(2)}
+            }.pickerStyle(.segmented).task {pi=await Brain.availablePi()}
+            if brain.isPi && pi != brain {Text("This Pi model is offline or has changed.").font(.footnote)}
+            if brain.tag != nil {
                 Picker("Ollama model",selection:$brain) {
                     Text("Quick · 2B").tag(Brain.quick)
                     Text("Balanced · 4B").tag(Brain.desktop)
@@ -168,6 +206,7 @@ struct Intelligence: View {
     @FocusState private var typing: Bool
     @State private var showingHistory = false
     @State private var deleting = false
+    @State private var fallback:Brain?
     let connect: () -> Void
     let lights: () -> Void
 
@@ -212,7 +251,20 @@ struct Intelligence: View {
                             Button("Stop",action:stop).frame(minHeight:44)
                         }
                         if !chat.contextNote.isEmpty { Text(chat.contextNote).font(.footnote).foregroundStyle(.secondary) }
-                        if !chat.error.isEmpty { Text(chat.error).foregroundStyle(.orange) }
+                        if !chat.error.isEmpty {
+                            Text(chat.error).foregroundStyle(.orange)
+                            if !chat.draft.isEmpty && chat.brain.tag != nil && chat.job==nil && DesktopClient.coreHost != nil && DesktopClient.desktopHost != nil {
+                                Button("Wake desktop and retry",action:wakeAndRetry)
+                                if let fallback {
+                                    Button("Try on " + fallback.rawValue) {
+                                        let question=chat.draft
+                                        chat.open(fallback,thread:UUID())
+                                        chat.draft=question
+                                        send()
+                                    }
+                                }
+                            }
+                        }
                         Color.clear.frame(height:1).id("end")
                     }.padding(20)
                 }.onChange(of:chat.job != nil) { proxy.scrollTo("end") }.onChange(of:chat.turns.count) { proxy.scrollTo("end") }
@@ -271,6 +323,35 @@ struct Intelligence: View {
         }
     }
 
+    private func wakeAndRetry() {
+        guard chat.job==nil,let core=DesktopClient.coreHost,let coreKey=DesktopClient.savedKey(for:core),
+              let pc=DesktopClient.desktopHost,let key=DesktopClient.savedKey(for:pc) else {chat.error="Check your pairings.";return}
+        let id=UUID()
+        chat.requestID=id
+        chat.error=""
+        chat.contextNote="Waiting for Windows…"
+        chat.job=Task { @MainActor in
+            do {
+                _=try await DesktopClient.send(.init(action:"wakePC"),host:core,key:coreKey,allowFallback:false)
+                let deadline=ContinuousClock.now.advanced(by:.seconds(90))
+                while ContinuousClock.now<deadline {
+                    try await Task.sleep(for:.seconds(4))
+                    guard chat.requestID==id else {return}
+                    if let result=try? await DesktopClient.send(.init(action:"station",scene:"status"),host:pc,key:key,allowFallback:false),
+                       !result.isCore,(try? JSONDecoder().decode(Station.Snapshot.self,from:Data(result.message.utf8))) != nil,chat.requestID==id {
+                        chat.job=nil
+                        send()
+                        return
+                    }
+                }
+            } catch {}
+            guard chat.requestID==id else {return}
+            chat.contextNote=""
+            chat.error="Desktop didn’t confirm it was awake. Your draft is still here."
+            chat.job=nil
+        }
+    }
+
     private func stop() {
         chat.requestID = UUID()
         chat.job?.cancel()
@@ -297,7 +378,7 @@ struct Intelligence: View {
                 chat.contextNote = ""
                 for turn in chat.turns.reversed() {
                     let expanded = "User: " + turn.question + "\nAssistant: " + turn.answer + (included ? "\n" : "\nUser: ") + text
-                    guard expanded.utf16.count <= 4000, try JSONEncoder().encode(brain.chatRequest(expanded)).count <= 4068 else {
+                    guard (!brain.isPi || expanded.utf8.count<=2400),expanded.utf16.count <= 4000, try JSONEncoder().encode(brain.chatRequest(expanded)).count <= 4068 else {
                         chat.contextNote = "Only recent messages fit in this reply."
                         break
                     }
@@ -311,6 +392,8 @@ struct Intelligence: View {
                 AccessibilityNotification.Announcement("Reply ready from " + chat.brain.rawValue).post()
             } catch let failure {
                 if id == chat.requestID {
+                    if chat.brain.tag != nil {fallback=await Brain.availablePi()}
+                    guard id==chat.requestID else {return}
                     chat.error = (failure as? WritingError)?.errorDescription ?? "No reply from \(chat.brain.rawValue). Check availability or shorten your message."
                 }
             }

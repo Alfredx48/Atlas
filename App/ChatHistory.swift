@@ -2,13 +2,17 @@ import Foundation
 
 enum Brain: String, Codable, CaseIterable, Identifiable {
     case phone = "iPhone"
+    case tiny = "Pi · SmolLM2 360M"
+    case small = "Pi · Qwen 2.5 0.5B"
+    case medium = "Pi · Qwen 2.5 1.5B"
+    var isPi:Bool { self == .tiny || self == .small || self == .medium }
     case quick = "Desktop · Qwen 3.5 2B"
     case desktop = "Desktop · Qwen 3.5 4B"
     case detailed = "Desktop · Qwen 3.5 9B"
     var id: String { rawValue }
     var tag: String? {
         switch self {
-        case .phone: return nil
+        case .phone, .tiny, .small, .medium: return nil
         case .quick: return "qwen3.5:2b"
         case .desktop: return "qwen3.5:4b"
         case .detailed: return "qwen3.5:9b"
@@ -16,6 +20,7 @@ enum Brain: String, Codable, CaseIterable, Identifiable {
     }
     var role: String {
         switch self {
+        case .tiny, .small, .medium: return "Short answers on Atlas Core"
         case .phone: return "Apple Intelligence · On this iPhone"
         case .quick: return "Quick · Short answers and summaries"
         case .desktop: return "Balanced · Everyday questions and writing"

@@ -53,6 +53,12 @@ struct DesktopState: Decodable {
     }
     var watch: Report?
     var automation: ScheduleReply?
+    struct Inference:Decodable {
+        let ready:Bool
+        let model,job,error:String?
+        let pending:Bool?
+    }
+    var ai:Inference?
     var pushReady: Bool?
     var kinds: [String]?
     var clients: [Grant]?
