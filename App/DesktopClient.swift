@@ -34,6 +34,23 @@ struct DesktopState: Decodable {
         let label: String
     }
     var monitors: [Monitor]?
+    struct Grant: Decodable, Identifiable {
+        let id, role: String
+        let name, seen: String?
+    }
+    struct Report: Decodable {
+        struct Reading: Decodable {
+            let label, state, detail: String
+            let at: String?
+        }
+        let updatedAt: String
+        let checks, events: [Reading]
+    }
+    var watch: Report?
+    var clients: [Grant]?
+    var shared: Bool?
+    var access, client: Grant?
+    var key, error: String?
     var chatText: String?
     var tvStatus: String?
     var tvInput: String?
@@ -53,6 +70,7 @@ struct DesktopState: Decodable {
 
 struct DesktopRequest: Encodable {
     let action: String
+    var name, role: String?
     var target: String? = nil
     var level: Int? = nil
     var scene: String? = nil
@@ -101,6 +119,20 @@ enum DesktopClient {
         routes.defaults.set(account, forKey: "controllerAccount.\(host)")
         routes.identify(host, isCore: state.isCore)
         routes.defaults.set(homeCandidate(host: host, paired: host, address: state.homeAddress), forKey: routes.homeKey(host))
+    }
+
+    static func personalizeCore(_ host: String, old: Data, new: Data) throws {
+        guard host == coreHost, savedKey(for:host) == old, let account = routes.account(host) else { throw LinkError.auth }
+        if account == "remote" {
+            let id = UUID().uuidString
+            var query = item(id)
+            query[kSecValueData as String] = new
+            query[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            guard SecItemAdd(query as CFDictionary, nil) == errSecSuccess else { throw LinkError.auth }
+            routes.defaults.set(id, forKey:"controllerAccount.\(host)")
+        } else {
+            guard SecItemUpdate(item(account) as CFDictionary, [kSecValueData as String:new] as CFDictionary) == errSecSuccess else { throw LinkError.auth }
+        }
     }
 
     static func forget(_ host: String) throws {

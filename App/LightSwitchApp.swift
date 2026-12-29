@@ -254,6 +254,11 @@ struct Home: View {
                 Button(action: configure) { Label("Connection · " + connection, systemImage: "antenna.radiowaves.left.and.right") }
                     .disabled(hue.busy || hue.draining)
             }
+            Section("Atlas Core") {
+                NavigationLink { AtlasWatchView() } label: {
+                    Label("Watch & device access", systemImage:"waveform.path.ecg")
+                }
+            }
             Section("Personalize") {
                 NavigationLink { LayoutEditor(bulbs: hue.bulbs) } label: {
                     Label("Widget layout", systemImage: "square.grid.2x2")
