@@ -40,14 +40,26 @@ extension Brain {
             guard let host=DesktopClient.coreHost,let key=DesktopClient.savedKey(for:host),
                   await Brain.availablePi()==self else {throw WritingError.pi("This Pi model is unavailable.")}
             var request=chatRequest(text)
+            var retries=0
             let deadline=ContinuousClock.now.advanced(by:.seconds(100))
             while ContinuousClock.now<deadline {
                 try Task.checkCancellation()
-                let result=try await DesktopClient.send(request,host:host,key:key,allowFallback:false)
+                let result:DesktopState
+                do { result=try await DesktopClient.send(request,host:host,key:key,allowFallback:false) }
+                catch {
+                    guard request.scene=="result",retries<2 else {throw error}
+                    retries+=1
+                    try await Task.sleep(for:.seconds(2))
+                    continue
+                }
+                if request.scene=="result",result.ai?.error==nil,result.ai?.job != request.target {throw LinkError.response}
                 guard result.isCore,let ai=result.ai,ai.ready,let name=ai.model,"Pi · "+name==rawValue else {
                     throw WritingError.pi(result.ai?.error != nil ? result.message : "Check the model on Atlas Core.")
                 }
-                if ai.pending==false,let answer=result.chatText {return answer}
+                if ai.pending==false {
+                    guard let answer=result.chatText,!answer.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else {throw LinkError.response}
+                    return answer
+                }
                 guard let job=ai.job,ai.pending==true else {throw LinkError.response}
                 request = .init(action:"coreChat",target:job,scene:"result")
                 try await Task.sleep(for:.milliseconds(1500))
@@ -83,6 +95,8 @@ enum WritingError: LocalizedError {
 
 struct ProcessingChoice: View {
     @Binding var brain: Brain
+    @Environment(\.scenePhase) private var phase
+    @State private var probed=false
     @State private var pi:Brain?
     @State private var lastDesktop = Brain.desktop
     var body: some View {
@@ -96,8 +110,13 @@ struct ProcessingChoice: View {
                 Text("iPhone").tag(0)
                 Text("Desktop").tag(1)
                 if pi != nil || brain.isPi {Text("Pi").tag(2)}
-            }.pickerStyle(.segmented).task {pi=await Brain.availablePi()}
-            if brain.isPi && pi != brain {Text("This Pi model is offline or has changed.").font(.footnote)}
+            }.pickerStyle(.segmented).task(id:phase) {
+                guard phase == .active else {return}
+                probed=false
+                let result=await Brain.availablePi()
+                if !Task.isCancelled {pi=result;probed=true}
+            }
+            if probed && brain.isPi && pi != brain {Text("This Pi model is offline or has changed.").font(.footnote)}
             if brain.tag != nil {
                 Picker("Ollama model",selection:$brain) {
                     Text("Quick · 2B").tag(Brain.quick)
@@ -207,6 +226,7 @@ struct Intelligence: View {
     @State private var showingHistory = false
     @State private var deleting = false
     @State private var fallback:Brain?
+    @State private var wakeOffered=false
     let connect: () -> Void
     let lights: () -> Void
 
@@ -253,7 +273,7 @@ struct Intelligence: View {
                         if !chat.contextNote.isEmpty { Text(chat.contextNote).font(.footnote).foregroundStyle(.secondary) }
                         if !chat.error.isEmpty {
                             Text(chat.error).foregroundStyle(.orange)
-                            if !chat.draft.isEmpty && chat.brain.tag != nil && chat.job==nil && DesktopClient.coreHost != nil && DesktopClient.desktopHost != nil {
+                            if wakeOffered && !chat.draft.isEmpty && chat.brain.tag != nil && chat.job==nil && DesktopClient.coreHost != nil && DesktopClient.desktopHost != nil {
                                 Button("Wake desktop and retry",action:wakeAndRetry)
                                 if let fallback {
                                     Button("Try on " + fallback.rawValue) {
@@ -332,7 +352,14 @@ struct Intelligence: View {
         chat.contextNote="Waiting for Windows…"
         chat.job=Task { @MainActor in
             do {
-                _=try await DesktopClient.send(.init(action:"wakePC"),host:core,key:coreKey,allowFallback:false)
+                let wake=try await DesktopClient.send(.init(action:"wakePC"),host:core,key:coreKey,allowFallback:false)
+                guard id==chat.requestID else {return}
+                guard wake.isCore,wake.message.hasPrefix("Wake packet sent") else {
+                    chat.contextNote=""
+                    chat.error=wake.isCore ? wake.message : "Check your Atlas Core pairing."
+                    chat.job=nil
+                    return
+                }
                 let deadline=ContinuousClock.now.advanced(by:.seconds(90))
                 while ContinuousClock.now<deadline {
                     try await Task.sleep(for:.seconds(4))
@@ -355,6 +382,8 @@ struct Intelligence: View {
     private func stop() {
         chat.requestID = UUID()
         chat.job?.cancel()
+        chat.contextNote=""
+        wakeOffered=false
         chat.job = nil
         chat.error = "Stopped. Your draft is still here."
     }
@@ -362,6 +391,8 @@ struct Intelligence: View {
     private func send() {
         guard chat.job == nil, chat.storageError.isEmpty else { return }
         typing = false
+        fallback=nil
+        wakeOffered=false
         let prompt = chat.draft.trimmingCharacters(in:.whitespacesAndNewlines)
         let id = UUID()
         chat.requestID = id
@@ -392,7 +423,12 @@ struct Intelligence: View {
                 AccessibilityNotification.Announcement("Reply ready from " + chat.brain.rawValue).post()
             } catch let failure {
                 if id == chat.requestID {
-                    if chat.brain.tag != nil {fallback=await Brain.availablePi()}
+                    if chat.brain.tag != nil && !(failure is WritingError) {
+                        let choice=await Brain.availablePi()
+                        guard id==chat.requestID else {return}
+                        wakeOffered=true
+                        fallback=choice
+                    }
                     guard id==chat.requestID else {return}
                     chat.error = (failure as? WritingError)?.errorDescription ?? "No reply from \(chat.brain.rawValue). Check availability or shorten your message."
                 }
