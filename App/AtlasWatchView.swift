@@ -1,6 +1,11 @@
 import SwiftUI
 
 struct AtlasWatchView: View {
+    private static let watchTime: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
     @State private var snapshot: DesktopState?
     @State private var busy = false
     @State private var problem = ""
@@ -22,7 +27,7 @@ struct AtlasWatchView: View {
                 if let report = snapshot.watch {
                     Section("Network & devices") {
                         TimelineView(.periodic(from:.now, by:30)) { tick in
-                            if let stamp = ISO8601DateFormatter().date(from:report.updatedAt),
+                            if let stamp = Self.watchTime.date(from:report.updatedAt),
                                abs(tick.date.timeIntervalSince(stamp)) < 180 {
                                 Text("Checked " + stamp.formatted())
                             } else { Text("Readings are stale").foregroundStyle(Color.amber) }
@@ -78,7 +83,7 @@ struct AtlasWatchView: View {
             VStack(alignment:.leading) {
                 Text(row.label + " · " + row.state.capitalized).bold()
                 Text(row.detail)
-                if let at = row.at, let stamp = ISO8601DateFormatter().date(from:at) { Text(stamp.formatted()).font(.footnote) }
+                if let at = row.at, let stamp = Self.watchTime.date(from:at) { Text(stamp.formatted()).font(.footnote) }
             }.accessibilityElement(children:.combine)
         }
     }
