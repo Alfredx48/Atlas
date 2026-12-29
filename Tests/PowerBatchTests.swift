@@ -8,6 +8,7 @@ struct PowerBatchTests {
         try! testNetworkLights()
         try! testChatHistory()
         try! testApproval()
+        try! testNoteSync()
         testSceneMatch()
         let a = UUID(), b = UUID(), c = UUID()
         for requested in [true, false] {
