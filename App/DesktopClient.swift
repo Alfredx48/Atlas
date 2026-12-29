@@ -308,14 +308,14 @@ struct ScheduleLocation: Codable {
     var timeZone:String
     var latitude,longitude:Double?
 }
-struct CoreRoutine: Codable, Identifiable {
-    struct Trigger: Codable {
+struct CoreRoutine: Codable, Identifiable, Equatable {
+    struct Trigger: Codable, Equatable {
         var kind:String
         var time,event,device,from,to:String?
         var offset,minutes:Int?
         var days:[Int]?
     }
-    struct Action: Codable {
+    struct Action: Codable, Equatable {
         var kind:String
         var power:Bool?
         var recipe,seconds:Int?
@@ -331,6 +331,21 @@ struct CoreRoutine: Codable, Identifiable {
     var next:String?
 }
 struct ScheduleReply: Decodable {
+    struct Health:Decodable {
+        let running:Bool
+        let storage,clock,watch:String
+        var warnings:[String] {
+            guard running else { return ["Automations are unavailable."] }
+            var rows=[String]()
+            if storage=="recovered" {rows.append("Recovered from backup. Review paused schedules.")}
+            else if storage != "ok" {rows.append("Check automation storage on Atlas Core before continuing.")}
+            if clock != "ok" {rows.append("Waiting for the clock to synchronize.")}
+            if watch != "ok" {rows.append("Waiting for Atlas Watch. Device triggers may be delayed.")}
+            return rows
+        }
+    }
+    let status:Health
+    let error:String?
     struct Device:Decodable, Identifiable { let id,label,state:String }
     struct Options:Decodable {
         let scenes:[DesktopState.Recipe]

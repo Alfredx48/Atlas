@@ -7,7 +7,9 @@ struct RoutineDesk: View {
     @State private var busy=false
     @State private var editing=false
     @State private var confirm:ScheduleRequest?
-    @State private var zone="",lat="",lon=""
+    @State private var zone=""
+    @State private var lat=""
+    @State private var lon=""
     @State private var preview=""
     private var options:ScheduleReply.Options? {state?.options}
 
@@ -16,6 +18,7 @@ struct RoutineDesk: View {
             Section {
                 if busy { ProgressView("Contacting Atlas Core") }
                 if !notice.isEmpty { Text(notice).foregroundStyle(Color.amber) }
+                ForEach(state?.status.warnings ?? [],id:\.self) { Text($0).foregroundStyle(Color.amber) }
                 if !editing { Button("Refresh") { send(.init(op:"list")) } }
             }
             if let state {
@@ -45,7 +48,10 @@ struct RoutineDesk: View {
                         TextField("Longitude",text:$lon)
                         Text("For sunrise and sunset enter approximate coordinates. Changes affect all schedules.").font(.footnote)
                         Button("Update schedule location") {
-                            guard (lat.isEmpty && lon.isEmpty) || (Double(lat) != nil && Double(lon) != nil) else {
+                            lat=lat.trimmingCharacters(in:.whitespacesAndNewlines)
+                            lon=lon.trimmingCharacters(in:.whitespacesAndNewlines)
+                            zone=zone.trimmingCharacters(in:.whitespacesAndNewlines)
+                            guard (lat.isEmpty && lon.isEmpty) || (Double(lat)?.isFinite == true && Double(lon)?.isFinite == true) else {
                                 notice="Enter both coordinates as decimal numbers."
                                 return
                             }
@@ -56,7 +62,7 @@ struct RoutineDesk: View {
                         if state.history.isEmpty { Text("No runs recorded.") }
                         ForEach(state.history) { row in
                             VStack(alignment:.leading) {
-                                Text(row.name + " · " + row.outcome).bold()
+                                Text(row.name + " · " + (row.outcome=="dryRun" ? "Test only" : row.outcome.capitalized)).bold()
                                 Text(row.detail)
                                 Text(local(row.at)).font(.footnote)
                             }
@@ -66,11 +72,12 @@ struct RoutineDesk: View {
             }
         }.disabled(busy)
         .scrollContentBackground(.hidden).background(Color.midnight).navigationTitle("Automations")
+        .onChange(of:draft) { _,_ in preview="" }
         .onAppear { if state==nil {send(.init(op:"list"))} }
         .alert("Confirm change on Atlas Core",isPresented:Binding(get:{confirm != nil},set:{if !$0 {confirm=nil}}),presenting:confirm) { request in
-            Button("Confirm") { send(request) }
+            Button("Confirm",role:request.op=="delete" ? .destructive : nil) { send(request) }
             Button("Cancel",role:.cancel) {}
-        } message: { request in Text(request.op=="delete" ? "Delete this automation?" : "Live routines can operate devices while your phone is off.") }
+        } message: { request in Text(request.op=="settings" ? "Recalculate all time and sun schedules using this location and time zone?" : request.op=="delete" ? "Delete this automation?" : "Live routines can operate devices while your phone is off.") }
     }
 
     @ViewBuilder private var editor:some View {
@@ -105,7 +112,7 @@ struct RoutineDesk: View {
                 Text("Watch confirms changes over several minutes. Sleep can also mean unreachable.").font(.footnote)
             } else {
                 if draft.trigger.kind=="time" {
-                    TextField("24-hour time HH:mm",text:value($draft.trigger.time,"08:00"))
+                    DatePicker("Time",selection:wallTime,displayedComponents:.hourAndMinute).environment(\.timeZone,TimeZone(secondsFromGMT:0)!)
                 } else {
                     Picker("Sun",selection:value($draft.trigger.event,"sunset")) {
                         Text("Sunrise").tag("sunrise")
@@ -124,6 +131,10 @@ struct RoutineDesk: View {
         }
         actionSection
         Section("Check & save") {
+            if !notice.isEmpty { Text(notice).foregroundStyle(Color.amber) }
+            if let latest=state?.items.first(where:{$0.id==draft.id}), latest.revision != draft.revision {
+                Button("Discard draft and load latest version",role:.destructive) {edit(latest)}
+            }
             if !preview.isEmpty { Text("Last test · "+preview) }
             Button("Test without running") {send(.init(op:"preview",item:draft))}
             Button("Save automation") {
@@ -173,6 +184,17 @@ struct RoutineDesk: View {
         }
     }
 
+    private var wallTime:Binding<Date> {
+        var calendar=Calendar(identifier:.gregorian)
+        calendar.timeZone=TimeZone(secondsFromGMT:0)!
+        return Binding(get:{
+            let parts=(draft.trigger.time ?? "08:00").split(separator:":").compactMap {Int($0)}
+            guard parts.count==2 else {return Date()}
+            return calendar.date(from:DateComponents(year:2001,month:1,day:1,hour:parts[0],minute:parts[1])) ?? Date()
+        },set:{date in
+            draft.trigger.time=String(format:"%02d:%02d",calendar.component(.hour,from:date),calendar.component(.minute,from:date))
+        })
+    }
     private func value<T>(_ field:Binding<T?>,_ fallback:T)->Binding<T>{
         Binding(get:{field.wrappedValue ?? fallback},set:{field.wrappedValue=$0})
     }
@@ -188,7 +210,8 @@ struct RoutineDesk: View {
         let format=DateFormatter()
         format.dateStyle = .medium
         format.timeStyle = .short
-        format.timeZone=TimeZone(identifier:state?.settings?.timeZone ?? "UTC")
+        guard let tz=TimeZone(identifier:state?.settings?.timeZone ?? "UTC") else {return raw}
+        format.timeZone=tz
         return format.string(from:date)+" "+(state?.settings?.timeZone ?? "UTC")
     }
     private func send(_ request:ScheduleRequest){
@@ -201,8 +224,8 @@ struct RoutineDesk: View {
                 let reply=try await DesktopClient.send(.init(action:"automations",automation:request),host:host,key:key,allowFallback:false)
                 guard reply.isCore,let result=reply.automation else {throw LinkError.response}
                 notice=result.message
+                if result.settings != nil {state=result}
                 guard result.ok else {return}
-                state=result
                 if let p=result.preview {preview=p.summary+" "+p.next.map(local).joined(separator:", ")}
                 if request.op=="save" {editing=false}
                 if let place=result.settings {

@@ -3,6 +3,7 @@ import CryptoKit
 import Security
 
 func testApproval() throws {
+    try testAutomationWire()
     let invite = try DesktopInvitation()
     let other = try DesktopInvitation()
     precondition(invite.bytes.count == 270 && invite.bytes != other.bytes)
@@ -18,4 +19,18 @@ func testApproval() throws {
     precondition(decoded == mockKey && address == tail.map { String($0) }.joined(separator:"."))
     precondition((try? other.unpack(box)) == nil)
     print("Nearby approval round trip passed")
+}
+
+func testAutomationWire() throws {
+    let request=DesktopRequest(action:"automations",automation:.init(op:"save",item:CoreRoutine()))
+    let data=try JSONEncoder().encode(request)
+    let json=try JSONSerialization.jsonObject(with:data) as! [String:Any]
+    let schedule=json["automation"] as! [String:Any]
+    let item=schedule["item"] as! [String:Any]
+    precondition(item["next"]==nil && item["dryRun"] as? Bool == true)
+    for code in ["forbidden","unavailable"] {
+        let reply = #"{"ok":false,"error":"\#(code)","message":"Unavailable","settings":null,"items":[],"history":[],"options":{"scenes":[],"shows":[],"devices":[],"tv":[]},"status":{"running":false,"clock":"waiting","watch":"stale","storage":"ok"}}"#
+        let value=try JSONDecoder().decode(ScheduleReply.self,from:Data(reply.utf8))
+        precondition(value.error==code && !value.status.warnings.isEmpty)
+    }
 }
