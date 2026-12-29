@@ -2,39 +2,6 @@ import SwiftUI
 import AVFoundation
 import UniformTypeIdentifiers
 
-struct Memo: Codable, Identifiable, Hashable {
-    var id = UUID()
-    var text = ""
-    var modified = Date()
-    // True for notes saved from a chat, which never sync. False once a note has synced.
-    var fromChat: Bool?
-    // Transcripts saved before that mark existed carry the model's name on its own line.
-    var isChat: Bool { fromChat ?? (text.range(of:"\n\n(iPhone|Desktop|(Desktop|Pi) · [^\n]+)\n",options:.regularExpression) != nil) }
-    var trimmed: String { text.trimmingCharacters(in:.whitespacesAndNewlines) }
-    var title: String { trimmed.isEmpty ? (hasAudio ? "Voice note" : "Untitled") : String(trimmed.prefix(64).prefix(while: { !$0.isNewline })) }
-    static var folder: URL { URL.applicationSupportDirectory.appending(path:"Notebook",directoryHint:.isDirectory) }
-    var file: URL { Self.folder.appending(path:id.uuidString+".json") }
-    var audio: URL { Self.folder.appending(path:id.uuidString+".m4a") }
-    var hasAudio: Bool { FileManager.default.fileExists(atPath:audio.path) }
-    func save() throws {
-        try FileManager.default.createDirectory(at:Self.folder,withIntermediateDirectories:true)
-        try JSONEncoder().encode(self).write(to:file,options:[.atomic,.completeFileProtection])
-    }
-    static func read(skipped: inout Int) throws -> [Memo] {
-        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
-        return try FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil)
-            .filter { $0.pathExtension == "json" }
-            .compactMap { url -> Memo? in
-                guard let note = try? JSONDecoder().decode(Self.self,from:Data(contentsOf:url)), note.file.lastPathComponent == url.lastPathComponent else {
-                    skipped += 1
-                    return nil
-                }
-                return note
-            }
-            .sorted { $0.modified > $1.modified }
-    }
-}
-
 struct NoteExport: FileDocument {
     static var readableContentTypes: [UTType] { [.plainText] }
     let data: Data
@@ -63,7 +30,7 @@ struct Workspace: View {
                     Section { OrbitBanner(caption:"Offline notebook",title:"Capture a thought",detail:"Write or record on this iPhone. Share a copy only when you choose.")
                         .listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
                     Section {
-                        Button { editing = Memo() } label: { Label("Create first note",systemImage:"square.and.pencil").frame(minHeight:44) }
+                        Button { editing = MemoShelf.shared.create() } label: { Label("Create first note",systemImage:"square.and.pencil").frame(minHeight:44) }
                     }.listRowBackground(Color.ink)
                 } else if matches.isEmpty { ContentUnavailableView.search(text:search) }
                 if sync.on && !sync.message.isEmpty {
@@ -76,7 +43,7 @@ struct Workspace: View {
             .toolbar {
                 NavigationLink { NoteSyncDesk() } label: { Image(systemName:"arrow.triangle.2.circlepath") }.accessibilityLabel("Notes sync")
                 NavigationLink { RecentNotes() } label: { Image(systemName:"trash").accessibilityLabel("Recently deleted") }
-                Button { editing = Memo() } label: { Image(systemName:"square.and.pencil") }.accessibilityLabel("New note") }
+                Button { editing = MemoShelf.shared.create() } label: { Image(systemName:"square.and.pencil") }.accessibilityLabel("New note") }
             .onAppear(perform:reload)
             .onChange(of:sync.revision) { reload() }
             .sheet(item:$editing,onDismiss:{ MemoShelf.shared.closeAll(); sync.changed(); reload() }) { note in NoteDesk(note:note) }
@@ -107,6 +74,8 @@ struct Workspace: View {
                         .font(.caption).foregroundStyle(.orange)
                 } else if let problem = sync.problems[NoteCode.note(note.id)] {
                     Text(problem).font(.caption).foregroundStyle(.orange)
+                } else if sync.on && note.maybeChat && MemoShelf.shared.local(note) {
+                    Text("Not syncing. Looks like a saved chat.").font(.caption).foregroundStyle(.secondary)
                 }
             }.padding(.vertical,8)
         }.buttonStyle(.plain).listRowBackground(Color.ink)
@@ -174,7 +143,11 @@ private struct NoteDesk: View {
                             }
                     }
                     else {
-                        Text(!NoteSyncHub.shared.on ? "Stored on this iPhone" : note.isChat ? "Saved from a chat. Stays on this iPhone." : "Text syncs encrypted through Atlas Core. Recordings stay on this iPhone.")
+                        let local = MemoShelf.shared.local(note)
+                        Text(!NoteSyncHub.shared.on ? "Stored on this iPhone" : !local ? "Text syncs encrypted through Atlas Core. Recordings stay on this iPhone." : note.maybeChat ? "This looks like a saved chat, so it stays on this iPhone." : "Saved from a chat. Stays on this iPhone.")
+                        if NoteSyncHub.shared.on && local && note.maybeChat {
+                            Button("Not a chat. Sync this note") { note.fromChat = false; save() }.disabled(writing)
+                        }
                     }
                 }
                 Section {

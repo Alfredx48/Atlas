@@ -249,8 +249,24 @@ protocol NoteShelf {
     func archived(_ id:String) throws -> String?
     func write(_ id:String,text:String,updated:Int,expected:String?) throws -> Bool
     func remove(_ id:String,expected:String) throws -> Bool
-    func erase(_ id:String) throws
+    // The newest text of every note in Recently Deleted.
+    func trashed() throws -> [String:String]
+    // Each deleted copy lasts 30 days from its own date here, whatever Core has erased.
+    // The newest copy of a note in `keeping` stays longer.
+    func expire(keeping:Set<String>) throws
     func add(_ text:String) throws
+    // Straight to Recently Deleted, unless this phone already has the text.
+    func discard(_ texts:[String]) throws
+}
+
+// The key of a notebook that was reset. Core keeps that notebook's ciphertext for 30 days.
+struct RetiredKey: Codable, Equatable {
+    let secret:Data
+    let until:Date
+    static func current(_ list:[RetiredKey],now:Date=Date()) -> [RetiredKey] { list.filter { $0.until > now } }
+    static func adding(_ secret:Data,to list:[RetiredKey],now:Date=Date()) -> [RetiredKey] {
+        current(list,now:now).filter { $0.secret != secret }+[RetiredKey(secret:secret,until:now.addingTimeInterval(30*86400))]
+    }
 }
 
 struct NoteVersion: Codable {
@@ -266,6 +282,7 @@ struct NoteRecord: Codable {
     var base=[NoteHead]()   // The versions that text includes.
     var used=[String:Int]() // Highest count per author made here.
     var retired=false       // Core no longer lists it. Move it to Recently Deleted for review.
+    var gone:String?        // The deleted text sync has dealt with. Another one was deleted since.
 
     var tops:[NoteVersion] {
         let all=heads+outgoing
@@ -408,13 +425,21 @@ actor NoteSync {
     func stop() throws {
         // A damaged state file can't hold anyone in. A locked phone can wait.
         do { try load() } catch is DecodingError { records=try readRecords().0;loaded=true }
+        var buried=[String]()
         for id in records.keys.sorted() {
             _=try settle(id,keys:nil)
             guard let record=records[id] else { continue }
             for top in record.tops where !top.head.isDelete && !record.base.contains(where:{ $0.version == top.head.version }) {
                 if let text=top.payload?.text,!NoteCode.same(text,record.shown) { try shelf.add(text) }
             }
+            // Texts nobody picked may exist only here. Those of a deleted note stay deleted.
+            for top in record.tops {
+                guard let payload=top.payload else { continue }
+                let others=payload.others.map(\.text)
+                if top.head.isDelete { buried += [payload.text]+others } else { for text in others { try shelf.add(text) } }
+            }
         }
+        try shelf.discard(buried)
         if Self.active(folder) { try FileManager.default.removeItem(at:stateFile) }
         session += 1
         state=nil;records=[:]
@@ -431,6 +456,7 @@ actor NoteSync {
         running=true
         defer { running=false }
         try await pull(keys)
+        for (id,text) in try shelf.trashed() { try bury(id,text,keys) }
         var problems=[String:String](),again=false,full=false
         for id in Set(try shelf.ids()).union(records.keys).sorted() {
             if full && records[id]?.heads.isEmpty != false { continue }
@@ -452,7 +478,33 @@ actor NoteSync {
             try await pull(keys)
             for id in records.keys.sorted() { _=try settle(id,keys:nil) }
         }
+        try shelf.expire(keeping:waiting())
         return problems
+    }
+
+    // Deleted notes whose deletion Core doesn't have yet, or still keeps.
+    private func waiting() throws -> Set<String> {
+        let live=Set(try shelf.ids())
+        return Set(records.filter { id,record in
+            !live.contains(id) && (record.shown != nil || !record.tops.allSatisfy(\.head.isErased))
+        }.keys)
+    }
+
+    // A note restored, edited and deleted again between syncs never showed up as a change.
+    // Its newest text gets a deletion of its own, with its own 30 days.
+    private func bury(_ id:String,_ text:String,_ keys:NoteKeys) throws {
+        guard var record=records[id],record.shown == nil,let gone=record.gone,!NoteCode.same(text,gone),
+              record.outgoing.isEmpty,!record.tops.isEmpty,record.tops.allSatisfy(\.head.isDelete),
+              case .missing=try shelf.note(id) else { return }
+        let known=record.tops.compactMap(\.payload)
+        do {
+            let updated=Int(Date().timeIntervalSince1970*1000)
+            record.base=[try seal(id,kind:"delete",payload:NotePayload(text:text,updated:updated,from:device,others:Self.leftovers(known,without:text)),
+                                  base:record.tops.map(\.head),in:&record,keys)]
+        }
+        catch let problem as NoteSyncProblem where problem == .tooLong || problem == .crowded {} // It stays in Recently Deleted here.
+        record.gone=text
+        try save(id,record)
     }
 
     private func pull(_ keys:NoteKeys) async throws {
@@ -614,6 +666,7 @@ actor NoteSync {
                     for copy in others where !NoteCode.same(copy.text,record.shown) { try shelf.add(copy.text) }
                     record.base=[try seal(id,kind:"delete",payload:NotePayload(text:record.shown ?? "",updated:updated,from:device),base:record.base,in:&record,keys)]
                 }
+                record.gone=text
             }
             record.shown=nil
             try save(id,record)
@@ -634,9 +687,9 @@ actor NoteSync {
             if let shown=record.shown,case .text=try shelf.note(id) {
                 guard try shelf.remove(id,expected:shown) else { return !record.outgoing.isEmpty }
             }
+            if let shown=record.shown { record.gone=shown }
             record.shown=nil;record.retired=false
             if !tops.isEmpty { record.base=tops.map(\.head) }
-            if !tops.isEmpty,record.base != old.base,tops.allSatisfy(\.head.isErased) { try shelf.erase(id) }
         }
         if record.base != old.base || record.retired != old.retired || !NoteCode.same(record.shown,old.shown) { try save(id,record) }
         return !record.outgoing.isEmpty

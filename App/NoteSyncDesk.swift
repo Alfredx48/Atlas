@@ -8,6 +8,7 @@ struct NoteSyncDesk: View {
     @State private var typed=""
     @State private var working=false
     @State private var secret:String?
+    @State private var oldSecret:String?
     @State private var copied=false
     @State private var leaving=false
     @State private var resetting=false
@@ -25,19 +26,20 @@ struct NoteSyncDesk: View {
             Group {
                 if sync.on { running } else { setup }
                 if let status=sync.status,status.role == "admin",status.joined == true,sync.on { devices(status) }
+                if !sync.oldKeys.isEmpty { oldKeys }
                 if !backups.isEmpty { saved }
             }.listRowBackground(Color.ink)
         }.scrollContentBackground(.hidden).background(Color.midnight)
         .navigationTitle("Notes sync")
         .task { backups=sync.backups;await sync.check() }
-        .onChange(of:phase) { if phase != .active { secret=nil } }
-        .onDisappear { secret=nil }
+        .onChange(of:phase) { if phase != .active { secret=nil;oldSecret=nil } }
+        .onDisappear { secret=nil;oldSecret=nil }
         .confirmationDialog("Turn off notes sync?",isPresented:$leaving,titleVisibility:.visible) {
             Button("Turn off sync",role:.destructive) { run { await sync.turnOff() } }
-        } message: { Text("Every note stays on this iPhone. If a note has two versions, both become notes.") }
+        } message: { Text("Every note stays on this iPhone. If a note has other versions, they become notes too.") }
         .confirmationDialog("Reset the notebook on every device?",isPresented:$resetting,titleVisibility:.visible) {
             Button("Reset notebook",role:.destructive) { run { await sync.reset() } }
-        } message: { Text("Use this if a device or the key was lost. Sync turns off everywhere. Notes on your devices stay.") }
+        } message: { Text("Use this if a device or the key was lost. Sync turns off everywhere. Notes on your devices stay. The old key stays on this iPhone for 30 days.") }
         .confirmationDialog("Stop waiting for this device?",isPresented:askRemove,titleVisibility:.visible,presenting:removing) { device in
             Button("Remove from sync",role:.destructive) { run { await sync.forget(device.id) } }
         } message: { _ in Text("Remove its key in Atlas Watch first. It keeps the notes it already has.") }
@@ -116,6 +118,19 @@ struct NoteSyncDesk: View {
             }
             Button("Reset notebook",role:.destructive) { resetting=true }
         } header: { Text("Devices") } footer: { Text("These are the short codes shown in Atlas Watch.") }.disabled(working)
+    }
+
+    private var oldKeys: some View {
+        Section {
+            if let oldSecret {
+                Text(oldSecret).font(.callout.monospaced()).textSelection(.enabled).privacySensitive()
+                Button("Hide old key") { self.oldSecret=nil }
+            } else {
+                ForEach(sync.oldKeys,id:\.secret) { old in
+                    Button("Show old key, kept until "+old.until.formatted(date:.abbreviated,time:.omitted)) { Task { oldSecret=await sync.reveal(old) } }
+                }
+            }
+        } header: { Text("Before the reset") } footer: { Text("Atlas Core keeps a reset notebook for 30 days. Only its old key can open that copy.") }
     }
 
     private var saved: some View {

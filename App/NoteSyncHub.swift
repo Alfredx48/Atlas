@@ -43,6 +43,7 @@ enum NoteVault {
     private var loop,edit:Task<Void,Never>?
     private var again=false
     private var wait=15.0
+    private static var route=HomeRoute()
 
     private init() {
         engine=NoteSync(folder:MemoShelf.syncFolder,shelf:MemoShelf.shared,device:UIDevice.current.name,send:Self.send)
@@ -50,13 +51,14 @@ enum NoteVault {
 
     private static func send(_ request:NoteSyncRequest) async throws -> NoteSyncReply {
         guard let host=DesktopClient.coreHost,let key=DesktopClient.savedKey(for:host) else { throw NoteSyncProblem.later("Pair Atlas Core to sync notes.") }
-        let state=try await DesktopClient.send(.init(action:"notesSync",notes:request),host:host,key:key,allowFallback:false)
+        let state=try await DesktopClient.send(.init(action:"notesSync",notes:request),host:host,key:key,allowFallback:false,route:route)
         guard state.isCore,let reply=state.notes else { throw NoteSyncProblem.unsupported }
         return reply
     }
     // One question outside the engine, such as status before joining.
     @discardableResult private func ask(_ request:NoteSyncRequest) async throws -> NoteSyncReply {
         let reply:NoteSyncReply
+        if !busy { Self.route=HomeRoute() }
         do { reply=try await Self.send(request) }
         catch let problem as NoteSyncProblem { throw problem }
         catch { throw NoteSyncProblem.later("Atlas Core did not reply. Try again soon.") }
@@ -69,6 +71,23 @@ enum NoteVault {
     private func keys() throws -> NoteKeys {
         guard let secret=try NoteVault.read("notebook") else { throw NoteSyncProblem.refused("key","Enter the notebook key again to keep syncing.") }
         return try NoteKeys(secret:secret)
+    }
+
+    // Keys of notebooks that were reset, newest last. They open Core's old copy, not this notebook.
+    nonisolated private static func retired() throws -> [RetiredKey] {
+        guard let data=try NoteVault.read("retired") else { return [] }
+        return RetiredKey.current(try JSONDecoder().decode([RetiredKey].self,from:data))
+    }
+    // Call before the saved key is replaced or deleted.
+    nonisolated private static func retire(replacing next:Data?=nil) throws {
+        guard let secret=try NoteVault.read("notebook"),secret != next else { return }
+        try NoteVault.save(JSONEncoder().encode(RetiredKey.adding(secret,to:retired())),"retired")
+    }
+    var oldKeys:[RetiredKey] {
+        let now=try? NoteVault.read("notebook")
+        // After a reset elsewhere, the saved key is the old one.
+        let stale=status.map { status in !on && status.notebook != now.flatMap { try? NoteKeys(secret:$0).notebook } } ?? false
+        return ((try? Self.retired()) ?? []).filter { stale || $0.secret != now }
     }
 
     // MARK: When to sync
@@ -102,6 +121,7 @@ enum NoteVault {
         defer { busy=false }
         repeat {
             again=false
+            Self.route=HomeRoute()
             do {
                 problems=try await engine.sync(keys())
                 message="";last=Date();wait=15
@@ -109,6 +129,8 @@ enum NoteVault {
             catch is CancellationError { break }
             catch NoteSyncProblem.off(let reason) {
                 do {
+                    // Another device may have reset the notebook, so this key could be the last copy.
+                    try? Self.retire()
                     try await engine.stop()
                     on=false;status=nil;problems=[:]
                     message=reason+" Sync is off. Every note is still on this iPhone."
@@ -139,6 +161,7 @@ enum NoteVault {
         guard !busy else { return false }
         busy=true
         defer { busy=false }
+        Self.route=HomeRoute()
         do {
             let now=try await ask(.init(op:"status"))
             status=now
@@ -157,10 +180,12 @@ enum NoteVault {
             if on {
                 // Only the key was missing here.
                 guard try await engine.notebook == next.notebook else { throw NoteSyncProblem.key }
+                try Self.retire(replacing:next.secret)
                 try NoteVault.save(next.secret,"notebook")
             } else {
                 try await engine.start(next,create:now.notebook == nil) {
                     try Self.backup()
+                    try Self.retire(replacing:next.secret)
                     try NoteVault.save(next.secret,"notebook")
                 }
                 on=true
@@ -187,20 +212,23 @@ enum NoteVault {
     }
     func reset() async {
         do {
+            // Saved first, so an interruption can't lose the only copy.
+            try Self.retire()
             let next=try await ask(.init(op:"reset",confirm:"reset"))
             try await engine.stop()
+            on=false;status=next;problems=[:]
             try NoteVault.delete("notebook")
-            on=false;status=next;problems=[:];message="Notebook reset. Turn sync on to start with a new key."
+            message="Notebook reset. Turn sync on to start with a new key."
             await refresh()
         } catch { message=Self.text(error) }
     }
     // The key appears only after Face ID or the passcode, when the phone has one.
-    func reveal() async -> String? {
+    func reveal(_ old:RetiredKey?=nil) async -> String? {
         let context=LAContext()
         if context.canEvaluatePolicy(.deviceOwnerAuthentication,error:nil) {
             guard (try? await context.evaluatePolicy(.deviceOwnerAuthentication,localizedReason:"Show the notebook key")) == true else { return nil }
         }
-        do { return try keys().text } catch { message=Self.text(error);return nil }
+        do { return try old.map { try NoteKeys(secret:$0.secret).text } ?? keys().text } catch { message=Self.text(error);return nil }
     }
 
     // MARK: Choices and recovery
@@ -218,6 +246,7 @@ enum NoteVault {
         while busy { try await Task.sleep(for:.milliseconds(300)) }
         busy=true
         defer { busy=false }
+        Self.route=HomeRoute()
         return try await engine.replaced(keys())
     }
 

@@ -105,7 +105,32 @@ struct DesktopRequest: Encodable {
     var monitorID: String? = nil
 }
 
+// One notes sync makes many requests. It checks the home address once and then keeps that answer.
+actor HomeRoute {
+    private var checked = false
+    private var home: String?
+
+    func address(_ candidates: [String], probe: @Sendable (String) async -> Bool) async throws -> String? {
+        if checked { return home }
+        for local in candidates {
+            try Task.checkCancellation()
+            guard await probe(local) else { continue }
+            home = local
+            break
+        }
+        // A cancelled check says nothing about the address.
+        try Task.checkCancellation()
+        checked = true
+        return home
+    }
+    // The address stopped answering before anything was sent. Use the saved one from here on.
+    func failed() { checked = true; home = nil }
+}
+
 enum DesktopClient {
+    // Core answers this without reading any lamp. "list" reads them all.
+    static let notesProbe = DesktopRequest(action: "notesSync", notes: .init(op: "status"))
+
     static func key(_ code: String) -> Data? {
         let bytes = Array(code.utf8)
         guard bytes.count == 32 else { return nil }
@@ -176,8 +201,8 @@ enum DesktopClient {
         return address
     }
 
-    static func send(_ request: DesktopRequest, host: String, key: Data, allowFallback: Bool = true) async throws -> DesktopState {
-        do { return try await transmit(request, host: host, key: key) }
+    static func send(_ request: DesktopRequest, host: String, key: Data, allowFallback: Bool = true, route: HomeRoute? = nil) async throws -> DesktopState {
+        do { return try await transmit(request, host: host, key: key, route: route) }
         catch ConnectionError.noChallenge {
             try Task.checkCancellation()
             guard allowFallback,
@@ -197,14 +222,26 @@ enum DesktopClient {
         return Array(candidates.prefix(3))
     }
 
-    private static func transmit(_ request: DesktopRequest, host: String, key: Data) async throws -> DesktopState {
+    private static func transmit(_ request: DesktopRequest, host: String, key: Data, route: HomeRoute? = nil) async throws -> DesktopState {
         guard NetworkLight.privateAddress(host) || NetworkLight.tailscaleAddress(host), key.count == 16 else { throw LinkError.address }
         let defaults = UserDefaults.standard
         // An unfamiliar Wi-Fi network may reuse the PC's IP. Authenticate a read
         // before sending anything else. Never retry a write after transmission.
         if routes.hosts.contains(host) {
             let core = host == routes.core
-            for local in localCandidates(defaults:defaults,core:core,cached:defaults.string(forKey:routes.homeKey(host))) {
+            let candidates = localCandidates(defaults:defaults,core:core,cached:defaults.string(forKey:routes.homeKey(host)))
+            if let route {
+                let home = try await route.address(candidates) { local in
+                    guard let reply = try? await exchange(notesProbe,host:local,key:key,alternate:true,home:true,probe:true) else { return false }
+                    return reply.homeAddress == local && reply.isCore == core
+                }
+                if let home {
+                    defaults.set(home,forKey:routes.homeKey(host))
+                    do { return authenticated(try await exchange(request,host:home,key:key,alternate:true,home:true),host:host) }
+                    catch ConnectionError.noChallenge { await route.failed() }
+                }
+            } else {
+            for local in candidates {
                 try Task.checkCancellation()
                 guard let snapshot = try? await exchange(DesktopRequest(action:"list"),host:local,key:key,alternate:true,home:true),
                       snapshot.homeAddress == local, snapshot.isCore == core else { continue }
@@ -213,6 +250,7 @@ enum DesktopClient {
                 if request.action == "list" { return authenticated(snapshot,host:host) }
                 do { return authenticated(try await exchange(request,host:local,key:key,alternate:true,home:true),host:host) }
                 catch ConnectionError.noChallenge { break }
+            }
             }
         }
         try Task.checkCancellation()
@@ -240,7 +278,7 @@ enum DesktopClient {
 
     private enum ConnectionError: Error { case noChallenge }
 
-    private static func exchange(_ request: DesktopRequest, host: String, key: Data, alternate: Bool, home: Bool = false) async throws -> DesktopState {
+    private static func exchange(_ request: DesktopRequest, host: String, key: Data, alternate: Bool, home: Bool = false, probe: Bool = false) async throws -> DesktopState {
         let parameters = NWParameters.tcp
         if home { parameters.requiredInterfaceType = .wifi }
         let connection = NWConnection(host: NWEndpoint.Host(host), port: alternate ? 43821 : 47821, using: parameters)
@@ -282,7 +320,7 @@ enum DesktopClient {
         }
         timeout.cancel()
         let replyTimeout = DispatchWorkItem { connection.cancel() }
-        queue.asyncAfter(deadline: .now() + (["preview","privateChat","privateChatModel"].contains(request.action) ? 135 : (request.action == "list" ? (home ? 1.5 : 8) : 48)), execute: replyTimeout)
+        queue.asyncAfter(deadline: .now() + (["preview","privateChat","privateChatModel"].contains(request.action) ? 135 : (request.action == "list" || probe ? (home ? 1.5 : 8) : 48)), execute: replyTimeout)
         defer { replyTimeout.cancel() }
         let header = try await receive(4)
         let size = header.reduce(0) { $0 * 256 + Int($1) }

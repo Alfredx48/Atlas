@@ -116,7 +116,9 @@ final class PretendCore {
 }
 
 final class PretendShelf: NoteShelf {
-    var live=[String:String](),chats=Set<String>(),trash=[String:String](),opened=Set<String>()
+    struct Copy { let text:String;let day:Int }
+    var live=[String:String](),chats=Set<String>(),copies=[String:[Copy]](),opened=Set<String>(),day=0
+    var trash:[String:String] { copies.compactMapValues { $0.last?.text } }
     func ids() -> [String] { Array(live.keys) }
     func note(_ id:String) -> ShelfNote { live[id].map { .text($0,updated:1,local:chats.contains(id)) } ?? .missing }
     func archived(_ id:String) -> String? { trash[id] }
@@ -130,8 +132,20 @@ final class PretendShelf: NoteShelf {
         delete(id)
         return true
     }
-    func delete(_ id:String) { trash[id]=live.removeValue(forKey:id) }
-    func erase(_ id:String) { trash[id]=nil }
+    func delete(_ id:String) { copies[id,default:[]].append(Copy(text:live.removeValue(forKey:id)!,day:day)) }
+    func restore(_ id:String) { live[id]=copies[id]!.removeLast().text }
+    func trashed() -> [String:String] { trash }
+    func expire(keeping:Set<String>) {
+        for (id,list) in copies {
+            let left=list.indices.filter { day-list[$0].day < 30 || (keeping.contains(id) && $0 == list.count-1) }.map { list[$0] }
+            copies[id]=left.isEmpty ? nil : left
+        }
+    }
+    func discard(_ texts:[String]) {
+        for text in texts where !live.values.contains(text) && !copies.values.contains(where:{ $0.contains { $0.text == text } }) {
+            copies[NoteCode.id(16)]=[Copy(text:text,day:day)]
+        }
+    }
     func add(_ text:String) { if !live.values.contains(text) { live[NoteCode.id(16)]=text } }
 }
 
@@ -298,7 +312,7 @@ func testNoteSyncing(_ make:() async throws -> NoteSimulation) async throws {
     a.shelf.delete(shared)
     try await both()
     precondition(b.shelf.live[shared] == nil && b.shelf.trash[shared] == "Combined")
-    b.shelf.live[shared]="Combined";b.shelf.trash[shared]=nil
+    b.shelf.restore(shared)
     try await both()
     agree()
     precondition(a.shelf.live[shared] == "Combined")
@@ -328,6 +342,7 @@ func testNoteSyncing(_ make:() async throws -> NoteSimulation) async throws {
     try await both()
     precondition(a.shelf.live[differs] == "From A")
     try await core.advance(31)
+    a.shelf.day += 31;b.shelf.day += 31
     try await both(3)
     precondition(a.shelf.trash[shared] == nil && b.shelf.trash[shared] == nil)
     agree()
@@ -431,6 +446,210 @@ func testNoteSyncing(_ make:() async throws -> NoteSimulation) async throws {
     print("Notebook reset keeps every text")
 }
 
+// Deleted copies last 30 days from their own date on this phone. Texts nobody picked survive the end of sync.
+func testNoteRetention(_ make:() async throws -> NoteSimulation) async throws {
+    let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at:root) }
+    let core=try await make(),keys=try NoteKeys(secret:NoteCode.random(32))
+    let a=Phone(core,root),b=Phone(core,root)
+    func both(_ rounds:Int=2) async throws { for _ in 0..<rounds { _=try await a.sync.sync(keys);_=try await b.sync.sync(keys) } }
+    func pass(_ days:Int) async throws { try await core.advance(days);a.shelf.day += days;b.shelf.day += days }
+    try await a.sync.start(keys,create:true) {}
+    try await b.sync.start(keys,create:false) {}
+
+    // N1. Core erased the deletion before this phone heard of it.
+    let late=NoteCode.id(16)
+    a.shelf.live[late]="Late"
+    try await both()
+    b.shelf.delete(late)
+    _=try await b.sync.sync(keys)
+    try await pass(31)
+    _=try await b.sync.sync(keys)
+    precondition(b.shelf.trash[late] == nil)
+    _=try await a.sync.sync(keys)
+    precondition(a.shelf.live[late] == nil && a.shelf.trash[late] == "Late","A late deletion still gets 30 days here")
+    try await pass(29)
+    _=try await a.sync.sync(keys)
+    precondition(a.shelf.trash[late] == "Late")
+    try await pass(1)
+    _=try await a.sync.sync(keys)
+    precondition(a.shelf.trash[late] == nil)
+
+    // N2. Restored, edited and deleted again between two syncs.
+    let again=NoteCode.id(16)
+    a.shelf.live[again]="Old text"
+    try await both()
+    a.shelf.delete(again)
+    try await both()
+    try await pass(29)
+    a.shelf.restore(again);a.shelf.live[again]="New text";a.shelf.delete(again)
+    try await both()
+    let sent=try await b.sync.replaced(keys)
+    precondition(sent?.contains { $0.payload?.text == "Old text" } == true)
+    try await pass(2) // The first deletion expires.
+    try await both()
+    precondition(a.shelf.trash[again] == "New text")
+    try await pass(27)
+    try await both()
+    precondition(a.shelf.trash[again] == "New text")
+    try await pass(1)
+    try await both()
+    precondition(a.shelf.trash[again] == nil)
+    // Offline past 30 days: the deletion still waits here for Core, and the note stays deleted.
+    let away=NoteCode.id(16)
+    a.shelf.live[away]="Away"
+    try await both()
+    a.shelf.delete(away)
+    try await pass(40)
+    a.cut={ _,_ in true }
+    await fails { _=try await a.sync.sync(keys) }
+    a.cut=nil
+    precondition(a.shelf.trash[away] == "Away")
+    try await both()
+    precondition(a.shelf.live[away] == nil && b.shelf.live[away] == nil && a.shelf.trash[away] == "Away")
+    try await pass(30)
+    try await both()
+    precondition(a.shelf.trash[away] == nil && b.shelf.trash[away] == nil)
+    // Settled deletions send nothing more.
+    a.requests=[]
+    _=try await a.sync.sync(keys)
+    precondition(a.requests == ["list"],"\(a.requests)")
+    print("Late, repeated and offline deletions keep each text for 30 days")
+
+    // N3. Choices made offline, then sync ends before they reach Core.
+    let edited=NoteCode.id(16),deleted=NoteCode.id(16)
+    a.shelf.live[edited]="Start";a.shelf.live[deleted]="Begin"
+    try await both()
+    a.shelf.live[edited]="Mine";b.shelf.live[edited]="Theirs"
+    a.shelf.live[deleted]="My draft";b.shelf.live[deleted]="Their draft"
+    _=try await b.sync.sync(keys);_=try await a.sync.sync(keys)
+    let clashes=try await a.sync.conflicts()
+    precondition(Set(clashes.map(\.id)) == [edited,deleted])
+    a.cut={ _,_ in true }
+    for clash in clashes {
+        // The deletion carries the text this phone never showed.
+        if clash.id == edited { try await a.sync.resolve(clash,text:"Mine",keys) }
+        else { try await a.sync.resolve(clash,text:"Their draft",delete:true,keys) }
+    }
+    try await a.sync.stop()
+    precondition(a.shelf.live[edited] == "Mine" && a.shelf.live.values.contains("Theirs"),"\(a.shelf.live)")
+    let trash=Set(a.shelf.trash.values)
+    precondition(a.shelf.live[deleted] == nil && trash.isSuperset(of:["My draft","Their draft"]),"\(trash)")
+    precondition(!a.shelf.live.values.contains("Their draft"),"A deleted note must not come back")
+    print("Ending sync keeps texts nobody picked")
+}
+
+// The real notebook files, in a temporary folder.
+func testNoteShelf(_ make:() async throws -> NoteSimulation) async throws {
+    let manager=FileManager.default,before=Memo.home
+    Memo.home=manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? manager.removeItem(at:Memo.home);Memo.home=before }
+    let core=try await make(),keys=try NoteKeys(secret:NoteCode.random(32)),shelf=MemoShelf.shared,id=NoteCode.id(8)
+    let sync=NoteSync(folder:MemoShelf.syncFolder,shelf:shelf,device:"Real") { request in
+        try JSONDecoder().decode(NoteSyncReply.self,from:try await core.send(id,try JSONEncoder().encode(request)))
+    }
+    let other=Phone(core,Memo.home.appendingPathComponent("other"))
+    try await sync.start(keys,create:true) {}
+    try await other.sync.start(keys,create:false) {}
+    func count(_ memo:Memo) -> Int { ArchivedMemo.readable().filter { $0.note.id == memo.id }.count }
+
+    // N1. The recording exists only here, and Core has already erased the deletion.
+    let voice=Memo(text:"Spoken",fromChat:false),sound=Data([1,2,3])
+    try voice.save()
+    try sound.write(to:voice.audio)
+    _=try await sync.sync(keys);_=try await other.sync.sync(keys)
+    other.shelf.delete(NoteCode.note(voice.id))
+    _=try await other.sync.sync(keys)
+    try await core.advance(31)
+    _=try await other.sync.sync(keys)
+    _=try await sync.sync(keys);_=try await sync.sync(keys)
+    let kept=ArchivedMemo.readable().filter { $0.note.id == voice.id }
+    precondition(kept.count == 1 && kept[0].audio && !voice.hasAudio)
+    let saved=try Data(contentsOf:kept[0].folder.appending(path:"voice.m4a"))
+    precondition(saved == sound)
+    let listed=try ArchivedMemo.items()
+    precondition(listed.count == 1)
+
+    // Copies expire one by one. The newest waits while Core still needs it.
+    let many=Memo(text:"Many",fromChat:false),note=NoteCode.note(many.id),past=Date().addingTimeInterval(-31*86400)
+    try ArchivedMemo.keep(many,deleted:past.addingTimeInterval(-60))
+    try ArchivedMemo.keep(many,deleted:past)
+    try shelf.expire(keeping:[note])
+    precondition(count(many) == 1)
+    try ArchivedMemo.keep(many)
+    try shelf.expire(keeping:[])
+    precondition(count(many) == 1 && count(voice) == 1)
+
+    // N4. A new note is protected from its first save.
+    var draft=shelf.create()
+    draft.text="Draft"
+    try draft.save()
+    let name=NoteCode.note(draft.id)
+    let refused=try shelf.write(name,text:"Remote",updated:1,expected:"Draft")
+    precondition(!refused)
+    _=try await sync.sync(keys);_=try await other.sync.sync(keys)
+    other.shelf.live[name]="Remote"
+    _=try await other.sync.sync(keys);_=try await sync.sync(keys)
+    draft.text="Draft and more"
+    try draft.save()
+    _=try await sync.sync(keys)
+    let clash=try await sync.conflicts()
+    precondition(clash.count == 1 && Set(clash[0].edits.compactMap { $0.payload?.text }) == ["Remote","Draft and more"])
+    shelf.closeAll()
+    let allowed=try shelf.write(name,text:"Draft and more",updated:1,expected:"Draft and more")
+    precondition(allowed)
+
+    // N7. Only real transcripts count as chats, and a synced note never turns into one.
+    precondition(Memo(text:"Q\n\niPhone\nA").isChat && Memo(text:"Q\n\nDesktop · Qwen 3.5 4B\nA").isChat && Memo(text:"Q\n\nPi · SmolLM2 360M\nA").isChat)
+    precondition(!Memo(text:"Buy\n\nDesktop\nCables").isChat && !Memo(text:"Buy\n\nDesktop · oak\nCables").isChat)
+    precondition(!Memo(text:"Buy\n\niPhone\nCase",fromChat:false).isChat && Memo(text:"x",fromChat:true).isChat)
+    var list=Memo(text:"Buy")
+    try list.save()
+    _=try await sync.sync(keys)
+    list.text="Buy\n\niPhone\nCase"
+    try list.save()
+    precondition(list.maybeChat && !shelf.local(list) && shelf.local(Memo(text:list.text)) && shelf.local(Memo(id:list.id,text:"x",fromChat:true)))
+    _=try await sync.sync(keys);_=try await other.sync.sync(keys)
+    precondition(other.shelf.live[NoteCode.note(list.id)] == list.text)
+
+    // N3. Unpicked texts of a deleted note go to Recently Deleted once.
+    try shelf.discard(["Unpicked","Unpicked","Buy\n\niPhone\nCase"," "]);try shelf.discard(["Unpicked"])
+    precondition(ArchivedMemo.readable().filter { $0.note.text == "Unpicked" }.count == 1 && !ArchivedMemo.readable().contains { $0.note.text == list.text })
+    try await sync.stop()
+    print("Notebook files, recordings, new notes and chat checks passed")
+}
+
+// N5 and N6.
+func testNoteRoute() async throws {
+    actor Count { var tried=[String]();func add(_ address:String) { tried.append(address) } }
+    let body=try JSONSerialization.jsonObject(with:JSONEncoder().encode(DesktopClient.notesProbe)) as! [String:Any]
+    precondition(body["action"] as? String == "notesSync" && (body["notes"] as? [String:String]) == ["op":"status"],"Must not read lamps")
+    let good=HomeRoute(),count=Count()
+    for _ in 0..<200 {
+        let home=try await good.address(["10.0.0.1","10.0.0.2","10.0.0.3"]) { await count.add($0);return $0 == "10.0.0.2" }
+        precondition(home == "10.0.0.2")
+    }
+    var tried=await count.tried
+    precondition(tried == ["10.0.0.1","10.0.0.2"],"One check for all requests")
+    await good.failed()
+    let gone=try await good.address(["10.0.0.2"]) { await count.add($0);return true }
+    precondition(gone == nil)
+    // An address that doesn't answer is also tried only once.
+    let bad=HomeRoute(),misses=Count()
+    for _ in 0..<5 { let home=try await bad.address(["10.0.0.9"]) { await misses.add($0);return false };precondition(home == nil) }
+    tried=await misses.tried
+    precondition(tried.count == 1)
+
+    let now=Date(timeIntervalSince1970:1000),one=Data([1]),two=Data([2])
+    var keys=RetiredKey.adding(one,to:[],now:now)
+    keys=RetiredKey.adding(two,to:keys,now:now.addingTimeInterval(86400))
+    keys=RetiredKey.adding(two,to:keys,now:now.addingTimeInterval(2*86400))
+    precondition(keys.map(\.secret) == [one,two] && keys[1].until == now.addingTimeInterval(32*86400))
+    precondition(RetiredKey.current(keys,now:now.addingTimeInterval(30*86400-1)).count == 2)
+    precondition(RetiredKey.current(keys,now:now.addingTimeInterval(30*86400)).map(\.secret) == [two])
+    print("Home address and old notebook key checks passed")
+}
+
 // Random edits, deletions, choices, lost requests, lost replies and relaunches on three phones.
 func testNoteStorm(seed:UInt64,_ core:NoteSimulation) async throws {
     struct Steps:RandomNumberGenerator {
@@ -445,12 +664,20 @@ func testNoteStorm(seed:UInt64,_ core:NoteSimulation) async throws {
     for phone in phones { try await phone.sync.start(keys,create:true) {} }
     // Every text must stay reachable until someone who could see it edited, resolved or deleted it.
     var alive=Set<String>()
+    var buried=[(phone:Phone,id:String,text:String)]()
     for _ in 0..<150 {
         let phone=phones.randomElement(using:&steps)!
         let known=phone.shelf.live.keys.sorted()
         written += 1
         let text="Text \(written)"
-        switch Int.random(in:0..<10,using:&steps) {
+        switch Int.random(in:0..<11,using:&steps) {
+        case 10:
+            // Restore, type and delete again. The new text must stay in Recently Deleted.
+            if let id=phone.shelf.copies.keys.sorted().randomElement(using:&steps),phone.shelf.live[id] == nil {
+                buried.removeAll { $0.phone === phone && $0.id == id && $0.text == phone.shelf.trash[id] }
+                phone.shelf.restore(id);phone.shelf.live[id]=text;phone.shelf.delete(id)
+                buried.append((phone,id,text))
+            }
         case 0:
             if known.count < 6 { phone.shelf.live[NoteCode.id(16)]=text;alive.insert(text) }
         case 1,2,3:
@@ -474,6 +701,7 @@ func testNoteStorm(seed:UInt64,_ core:NoteSimulation) async throws {
         }
     }
     for _ in 0..<6 { for phone in phones { _=try await phone.sync.sync(keys) } }
+    for item in buried where item.phone.shelf.copies[item.id]?.contains(where:{ $0.text == item.text }) != true { preconditionFailure("Lost deleted \(item.text), seed \(seed)") }
     for text in alive {
         var found=phones.contains { $0.shelf.live.values.contains(text) }
         for phone in phones where !found {
@@ -519,6 +747,9 @@ func testNoteSync() throws {
     Task.detached {
         do {
             try await testNoteSyncing { .pretend() }
+            try await testNoteRetention { .pretend() }
+            try await testNoteShelf { .pretend() }
+            try await testNoteRoute()
             for seed in 1...40 { try await testNoteStorm(seed:UInt64(seed),.pretend()) }
             print("Interrupted sync never lost a note")
         } catch { fatalError("\(error)") }

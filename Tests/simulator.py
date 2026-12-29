@@ -87,7 +87,7 @@ s=p.read_text().replace('@StateObject private var conversation', '''@State priva
 p.write_text(s)
 # Exercise the shipping data model in an isolated simulator directory.
 p=Path("Tests/Screens.swift")
-model=Path("App/Workspace.swift").read_text().split("struct Memo:",1)[1].split("struct NoteExport",1)[0]
+model=Path("App/Memo.swift").read_text().split("struct Memo:",1)[1].split("struct ArchivedMemo",1)[0]
 model=model.replace("URL.applicationSupportDirectory","FileManager.default.temporaryDirectory.appending(path: testFolder)")
 checks=Path("Tests/NotebookChecks.txt").read_text()
 p.write_text(p.read_text()+"""
