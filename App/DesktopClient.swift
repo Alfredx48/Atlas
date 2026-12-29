@@ -39,6 +39,11 @@ struct DesktopState: Decodable {
         let name, seen: String?
     }
     struct Report: Decodable {
+        static func time(_ value:String) -> Date? {
+            let parser = ISO8601DateFormatter()
+            parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            return parser.date(from:value) ?? ISO8601DateFormatter().date(from:value)
+        }
         struct Reading: Decodable {
             let label, state, detail: String
             let at: String?

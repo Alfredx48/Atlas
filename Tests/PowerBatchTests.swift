@@ -3,6 +3,8 @@ import Foundation
 @main
 struct PowerBatchTests {
     static func main() {
+        precondition(DesktopState.Report.time("2026-12-29T11:12:34.000Z") == DesktopState.Report.time("2026-12-29T11:12:34Z"))
+        precondition(DesktopState.Report.time("2026-12-29T11:12:34.123Z") != nil)
         try! testNetworkLights()
         try! testChatHistory()
         try! testApproval()
