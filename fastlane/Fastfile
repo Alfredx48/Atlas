@@ -18,7 +18,7 @@ lane :internal do
   { "LightSwitch" => APP, "LightWidget" => "#{APP}.widget" }.each do |target, identifier|
     get_provisioning_profile(
       api_key: key, app_identifier: identifier, force: false,
-      provisioning_name: "Light Switch Shared Storage #{target}",
+      provisioning_name: (target == "LightSwitch" ? "Atlas Notifications Production" : "Light Switch Shared Storage #{target}"),
       ignore_profiles_with_different_name: true, fail_on_name_taken: true
     )
     path = lane_context[SharedValues::SIGH_PROFILE_PATH]
