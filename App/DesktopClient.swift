@@ -47,6 +47,8 @@ struct DesktopState: Decodable {
         let checks, events: [Reading]
     }
     var watch: Report?
+    var pushReady: Bool?
+    var kinds: [String]?
     var clients: [Grant]?
     var shared: Bool?
     var access, client: Grant?
@@ -71,6 +73,8 @@ struct DesktopState: Decodable {
 struct DesktopRequest: Encodable {
     let action: String
     var name, role: String?
+    var token: String?
+    var kinds: [String]?
     var target: String? = nil
     var level: Int? = nil
     var scene: String? = nil

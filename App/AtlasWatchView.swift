@@ -34,6 +34,7 @@ struct AtlasWatchView: View {
                         readings(report.events)
                     }
                 } else { Text("Watch isn’t reporting yet.") }
+                WatchSubscription(snapshot:snapshot) { await check() }
                 Section("Device access") {
                     if snapshot.shared == true {
                         Text("The shared code still works. Removing a device key leaves shared access intact.")

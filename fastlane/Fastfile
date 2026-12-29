@@ -31,6 +31,9 @@ lane :internal do
     unless groups.include?("group.#{APP}")
       UI.user_error!("#{identifier} requires group.#{APP}. Profile grants #{groups.empty? ? 'no groups' : groups.join(', ')}.")
     end
+    if target == "LightSwitch" && grants["aps-environment"] != "production"
+      UI.user_error!("Enable Push Notifications for Atlas and regenerate its distribution profile.")
+    end
     profiles[identifier] = profile.fetch("Name")
     update_code_signing_settings(
       path: PROJECT, targets: [target], build_configurations: ["Release"],

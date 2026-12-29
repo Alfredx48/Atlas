@@ -4,6 +4,7 @@ import WidgetKit
 
 @main
 struct LightSwitchApp: App {
+    @UIApplicationDelegateAdaptor(AtlasNotifications.self) private var notifications
     @StateObject private var conversation = Conversation()
     @StateObject private var hue = HueController.shared
     @Environment(\.scenePhase) private var phase

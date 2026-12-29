@@ -18,6 +18,7 @@ targets:
     sources: [App, Shared/Diagnostics.swift, Shared/Bulb.swift, Shared/LightLook.swift, Shared/HueStatus.swift, Shared/LightScene.swift, Shared/Palette.swift, Shared/SwitchIntent.swift, Shared/ActionTile.swift, Shared/WidgetPreset.swift, Shared/ProAccess.swift, Shared/Gallery.xcassets, Shared/ExtraScenes.json]
     settings:
       base:
+        CODE_SIGN_ENTITLEMENTS: App/Atlas.entitlements
         TARGETED_DEVICE_FAMILY: "1"
         PRODUCT_BUNDLE_IDENTIFIER: com.alfredx48.lightswitch
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
