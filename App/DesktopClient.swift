@@ -52,6 +52,7 @@ struct DesktopState: Decodable {
         let checks, events: [Reading]
     }
     var watch: Report?
+    var automation: ScheduleReply?
     var pushReady: Bool?
     var kinds: [String]?
     var clients: [Grant]?
@@ -77,6 +78,7 @@ struct DesktopState: Decodable {
 
 struct DesktopRequest: Encodable {
     let action: String
+    var automation: ScheduleRequest?
     var name, role: String?
     var token: String?
     var kinds: [String]?
@@ -293,4 +295,55 @@ struct SyncSettings: Codable, Equatable {
     var smooth = true
     var continuous = false
     var restore = false
+}
+
+struct ScheduleRequest: Encodable {
+    var op:String
+    var item:CoreRoutine?
+    var id:String?
+    var enabled:Bool?
+    var settings:ScheduleLocation?
+}
+struct ScheduleLocation: Codable {
+    var timeZone:String
+    var latitude,longitude:Double?
+}
+struct CoreRoutine: Codable, Identifiable {
+    struct Trigger: Codable {
+        var kind:String
+        var time,event,device,from,to:String?
+        var offset,minutes:Int?
+        var days:[Int]?
+    }
+    struct Action: Codable {
+        var kind:String
+        var power:Bool?
+        var recipe,seconds:Int?
+        var show,command:String?
+    }
+    var id = UUID().uuidString.lowercased().replacingOccurrences(of:"-",with:"")
+    var revision = 0
+    var name = ""
+    var enabled = true
+    var dryRun = true
+    var trigger = Trigger(kind:"time",time:"08:00",days:Array(1...7))
+    var action = Action(kind:"lights",power:true)
+    var next:String?
+}
+struct ScheduleReply: Decodable {
+    struct Device:Decodable, Identifiable { let id,label,state:String }
+    struct Options:Decodable {
+        let scenes:[DesktopState.Recipe]
+        let shows,tv:[String]
+        let devices:[Device]
+    }
+    struct Record:Decodable, Identifiable { let id,name,at,outcome,detail:String }
+    struct Preview:Decodable { let summary:String; let next:[String] }
+    let ok:Bool
+    let message:String
+    let settings:ScheduleLocation?
+    let items:[CoreRoutine]
+    let options:Options
+    let history:[Record]
+    let preview:Preview?
 }

@@ -256,6 +256,7 @@ struct Home: View {
                     .disabled(hue.busy || hue.draining)
             }
             Section("Atlas Core") {
+                NavigationLink { RoutineDesk() } label: { Label("Automations",systemImage:"clock.arrow.circlepath") }
                 NavigationLink { AtlasWatchView() } label: {
                     Label("Watch & device access", systemImage:"waveform.path.ecg")
                 }
