@@ -47,6 +47,11 @@ struct DesktopState: Decodable {
     var tunnelAddress: String?
     var controllerKind: String?
     var contactedHost: String?
+    func networkName(fallbackHost: String) -> String {
+        // Local discovery keeps the paired Tailscale address as the controller identity.
+        if usedHomeWiFi == true { return "Home Wi-Fi" }
+        return NetworkLight.tailscaleAddress(contactedHost ?? fallbackHost) ? "Tailscale" : "Home network"
+    }
     var isCore: Bool { controllerKind == "atlas-core" }
     var controllerName: String { isCore ? "Atlas Core" : "Atlas Desktop" }
 }

@@ -26,6 +26,7 @@ struct Station: View {
             let deadline: Int
             var date: Date { Date(timeIntervalSince1970: Double(deadline)) }
         }
+        var network: String?
         var metrics: Metrics?
         var coding: Bool?
         var timer: TimerPlan?
@@ -55,7 +56,8 @@ struct Station: View {
         if preparing { return "Waiting for Windows" }
         if offline { return sleepUntil > Date.now.timeIntervalSince1970 ? "Likely asleep · Sleep requested" : "Offline · No response" }
         guard let snap = snapshot else { return "Checking status…" }
-        return "Online · Up for \(snap.uptime / 60) h \(snap.uptime % 60) min"
+        let connection = snap.network.map { "Connected via " + $0 } ?? "Online"
+        return "\(connection)\nUp for \(snap.uptime / 60) h \(snap.uptime % 60) min"
     }
 
     @ViewBuilder private var readings: some View {
@@ -193,19 +195,20 @@ struct Station: View {
         }
     }
 
-    private func request(_ command: String, _ target: String? = nil) async throws -> String {
+    private func request(_ command: String, _ target: String? = nil) async throws -> DesktopState {
         let wake = command == "wake"
         guard let host = wake ? DesktopClient.coreHost : DesktopClient.desktopHost,
               let key = DesktopClient.savedKey(for: host) else { throw LinkError.auth }
         try Task.checkCancellation()
-        let reply = try await DesktopClient.send(DesktopRequest(action: wake ? "wakePC" : "station",target: target, scene: command),host:host,key:key,allowFallback:false)
-        return reply.message
+        return try await DesktopClient.send(DesktopRequest(action: wake ? "wakePC" : "station",target: target, scene: command),host:host,key:key,allowFallback:false)
     }
 
     private func read() async throws -> Snapshot {
         let response = try await request("status")
         try Task.checkCancellation()
-        return try JSONDecoder().decode(Snapshot.self,from:Data(response.utf8))
+        var state = try JSONDecoder().decode(Snapshot.self,from:Data(response.message.utf8))
+        state.network = response.contactedHost.map { response.networkName(fallbackHost: $0) }
+        return state
     }
 
     private func record(_ state: Snapshot) {
@@ -284,7 +287,7 @@ struct Station: View {
                     background = UIApplication.shared.beginBackgroundTask(withName:"Check workstation") { job?.cancel() }
                 }
                 if command == "wake" || command == "prepare" {
-                    message = try await request("wake")
+                    message = try await request("wake").message
                     guard message.hasPrefix("Wake packet sent"), paired else { return }
                     guard try await waitForPC(restarting:false) else { return }
                     if command == "wake" { await ready("Windows is online."); return }
@@ -295,7 +298,7 @@ struct Station: View {
                         catch LinkError.auth { throw LinkError.auth }
                         catch { wakeOffer = !Task.isCancelled; offline = true; snapshot = nil; return }
                     }
-                    message = try await request("coding")
+                    message = try await request("coding").message
                     guard message == "Request sent to Windows." else { return }
                     for _ in 0..<12 {
                         try await Task.sleep(for:.seconds(1))
@@ -310,7 +313,7 @@ struct Station: View {
                     message = "Launch requested. Couldn’t verify T3 Code."
                     return
                 }
-                message = try await request(command,target)
+                message = try await request(command,target).message
                 if command == "sleep" && message.hasPrefix("Sleep queued") { markSleep() }
                 if command == "restart" && message.hasPrefix("Power change queued") {
                     if try await waitForPC(restarting:true) { await ready("Windows is back online.") }

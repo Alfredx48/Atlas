@@ -23,7 +23,7 @@ struct UnifiedHome: View {
         if pc.offline { return choice == .pc ? "\(preferred) offline" : "Controllers offline" }
         guard let state = pc.desktop else { return "Connecting to \(preferred)…" }
         let connected = state.contactedHost ?? host
-        let network = state.usedHomeWiFi == true ? "Home Wi-Fi" : (NetworkLight.tailscaleAddress(connected) ? "Tailscale" : "Home network")
+        let network = state.networkName(fallbackHost: connected)
         let prefix = choice == .automatic ? "Automatic · " : ""
         let fallback = connected != host || choice == .phone ? " fallback" : ""
         return prefix + state.controllerName + fallback + " · " + network
@@ -341,7 +341,7 @@ private struct ConnectionSettings: View {
                 loadHomeIP()
                 if destination == host { try pc.applySnapshot(state) }
                 links = LampLinks.saved
-                let network = state.usedHomeWiFi == true ? "Home Wi-Fi" : (NetworkLight.tailscaleAddress(destination) ? "Tailscale" : "Home network")
+                let network = state.networkName(fallbackHost: destination)
                 error = state.controllerName + " connected · " + network
             } catch { self.error = "Check the controller address, code and network connection." }
         }

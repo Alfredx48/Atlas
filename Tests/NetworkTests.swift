@@ -9,6 +9,12 @@ func testNetworkLights() throws {
     }
     let wiz = NetworkLight(kind: .wiz, host: "192.168.1.23", entity: "")
     let home = NetworkLight(kind: .home, host: "https://ha.example", entity: "light.desk")
+    var reply = try JSONDecoder().decode(DesktopState.self, from: Data(#"{"message":"","lamps":[],"scenes":[],"recipes":[]}"#.utf8))
+    precondition(reply.networkName(fallbackHost: wiz.host) == "Home network")
+    reply.contactedHost = [100,64,1,2].map(String.init).joined(separator: ".")
+    precondition(reply.networkName(fallbackHost: wiz.host) == "Tailscale")
+    reply.usedHomeWiFi = true
+    precondition(reply.networkName(fallbackHost: wiz.host) == "Home Wi-Fi")
     precondition(home.valid && wiz.valid)
     precondition(!NetworkLight(kind: .home, host: "http://ha.example", entity: "light.desk").valid)
     precondition(!NetworkLight(kind: .lifx, host: "255.255.255.255", entity: "").valid)
