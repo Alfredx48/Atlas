@@ -59,6 +59,7 @@ struct DesktopState: Decodable {
         let pending:Bool?
     }
     var ai:Inference?
+    var notes:NoteSyncReply?
     var pushReady: Bool?
     var kinds: [String]?
     var clients: [Grant]?
@@ -85,6 +86,7 @@ struct DesktopState: Decodable {
 struct DesktopRequest: Encodable {
     let action: String
     var automation: ScheduleRequest?
+    var notes:NoteSyncRequest?
     var name, role: String?
     var token: String?
     var kinds: [String]?
