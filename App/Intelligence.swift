@@ -213,7 +213,7 @@ struct ProcessingChoice: View {
         let valid = messages.filter { $0.expires > Date() }
         guard let last = valid.last else { refresh(); return }
         do {
-            try Memo(text:valid.map(\.transcript).joined(separator:"\n\n———\n\n")).save()
+            try Memo(text:valid.map(\.transcript).joined(separator:"\n\n———\n\n"),fromChat:true).save()
             saved.insert(valid.count == 1 ? last.id : last.thread)
             AccessibilityNotification.Announcement("Saved to Workspace").post()
         } catch { self.error = "Couldn’t save the note. Unlock your phone and try again." }

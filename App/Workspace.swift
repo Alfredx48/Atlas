@@ -6,6 +6,10 @@ struct Memo: Codable, Identifiable, Hashable {
     var id = UUID()
     var text = ""
     var modified = Date()
+    // True for notes saved from a chat, which never sync. False once a note has synced.
+    var fromChat: Bool?
+    // Transcripts saved before that mark existed carry the model's name on its own line.
+    var isChat: Bool { fromChat ?? (text.range(of:"\n\n(iPhone|Desktop|(Desktop|Pi) · [^\n]+)\n",options:.regularExpression) != nil) }
     var trimmed: String { text.trimmingCharacters(in:.whitespacesAndNewlines) }
     var title: String { trimmed.isEmpty ? (hasAudio ? "Voice note" : "Untitled") : String(trimmed.prefix(64).prefix(while: { !$0.isNewline })) }
     static var folder: URL { URL.applicationSupportDirectory.appending(path:"Notebook",directoryHint:.isDirectory) }
@@ -45,6 +49,8 @@ struct Workspace: View {
     @State private var search = ""
     @State private var error = ""
     @State private var deleting: Memo?
+    @State private var choosing: NoteConflict?
+    @ObservedObject private var sync = NoteSyncHub.shared
     private var matches: [Memo] { notes.filter { search.isEmpty || $0.text.localizedCaseInsensitiveContains(search) } }
 
     var body: some View {
@@ -60,34 +66,57 @@ struct Workspace: View {
                         Button { editing = Memo() } label: { Label("Create first note",systemImage:"square.and.pencil").frame(minHeight:44) }
                     }.listRowBackground(Color.ink)
                 } else if matches.isEmpty { ContentUnavailableView.search(text:search) }
-                ForEach(matches) { note in
-                    Button { editing = note } label: {
-                        VStack(alignment:.leading,spacing:8) {
-                            Text(note.title).font(.headline).foregroundStyle(.primary)
-                            HStack {
-                                if note.hasAudio { Image(systemName:"waveform").accessibilityLabel("Audio attached") }
-                                Text(note.modified,style:.date)
-                            }.font(.caption).foregroundStyle(.secondary)
-                        }.padding(.vertical,8)
-                    }.buttonStyle(.plain).listRowBackground(Color.ink)
-                    .swipeActions { Button("Delete",role:.destructive) { deleting = note } }
+                if sync.on && !sync.message.isEmpty {
+                    NavigationLink { NoteSyncDesk() } label: { Label(sync.message,systemImage:"exclamationmark.arrow.triangle.2.circlepath").font(.footnote) }
+                        .listRowBackground(Color.ink)
                 }
+                ForEach(matches) { note in row(note) }
             }.scrollContentBackground(.hidden).background(Color.midnight)
             .navigationTitle("Workspace").searchable(text:$search,prompt:"Find a note")
             .toolbar {
+                NavigationLink { NoteSyncDesk() } label: { Image(systemName:"arrow.triangle.2.circlepath") }.accessibilityLabel("Notes sync")
                 NavigationLink { RecentNotes() } label: { Image(systemName:"trash").accessibilityLabel("Recently deleted") }
                 Button { editing = Memo() } label: { Image(systemName:"square.and.pencil") }.accessibilityLabel("New note") }
             .onAppear(perform:reload)
-            .sheet(item:$editing,onDismiss:reload) { note in NoteDesk(note:note) }
+            .onChange(of:sync.revision) { reload() }
+            .sheet(item:$editing,onDismiss:{ MemoShelf.shared.closeAll(); sync.changed(); reload() }) { note in NoteDesk(note:note) }
+            .sheet(item:$choosing,onDismiss:reload) { ConflictDesk(id:$0.id) }
             .confirmationDialog("Move this note and its audio to Recently Deleted for 30 days?",isPresented:Binding(get:{deleting != nil},set:{if !$0 { deleting=nil }}),titleVisibility:.visible,presenting:deleting) { note in
                 Button("Delete",role:.destructive) {
                     do {
-                        try ArchivedMemo.archive(note)
+                        let gone = try MemoShelf.shared.delete(note)
                         reload()
+                        sync.changed()
+                        if !gone { self.error = "This note just changed on another device. Read it before deleting." }
                     } catch { self.error = "Couldn’t remove this note." }
                 }
             }
         }
+    }
+    @ViewBuilder private func row(_ note: Memo) -> some View {
+        let conflict = sync.conflicts.first { $0.id == NoteCode.note(note.id) }
+        Button { if let conflict { choosing = conflict } else { open(note) } } label: {
+            VStack(alignment:.leading,spacing:8) {
+                Text(note.title).font(.headline).foregroundStyle(.primary)
+                HStack {
+                    if note.hasAudio { Image(systemName:"waveform").accessibilityLabel("Audio attached") }
+                    Text(note.modified,style:.date)
+                }.font(.caption).foregroundStyle(.secondary)
+                if let conflict {
+                    Label(conflict.edits.count > 1 ? "Edited on two devices" : "Deleted on another device",systemImage:"arrow.triangle.branch")
+                        .font(.caption).foregroundStyle(.orange)
+                } else if let problem = sync.problems[NoteCode.note(note.id)] {
+                    Text(problem).font(.caption).foregroundStyle(.orange)
+                }
+            }.padding(.vertical,8)
+        }.buttonStyle(.plain).listRowBackground(Color.ink)
+        // Someone has to see both versions before removing them.
+        .swipeActions { if conflict == nil { Button("Delete",role:.destructive) { deleting = note } } }
+    }
+    // Sync leaves an open note alone, so open it before showing it.
+    private func open(_ note: Memo) {
+        do { if let current = try MemoShelf.shared.open(note.id) { editing = current } else { reload() } }
+        catch { self.error = "This note couldn’t be read. Unlock the phone and retry." }
     }
     private func reload() {
         do {
@@ -144,7 +173,9 @@ private struct NoteDesk: View {
                                 Button("Discard edits",role:.destructive) { saving?.cancel(); dirty = false; dismiss() }
                             }
                     }
-                    else { Text("Stored on this iPhone") }
+                    else {
+                        Text(!NoteSyncHub.shared.on ? "Stored on this iPhone" : note.isChat ? "Saved from a chat. Stays on this iPhone." : "Text syncs encrypted through Atlas Core. Recordings stay on this iPhone.")
+                    }
                 }
                 Section {
                     if recording != nil {
@@ -160,6 +191,7 @@ private struct NoteDesk: View {
                     }
 
                 }
+                OtherVersions(note:note.id)
                 if !note.trimmed.isEmpty {
                     Section {
                         DisclosureGroup("Writing tools",isExpanded:$tools) {
@@ -232,7 +264,7 @@ private struct NoteDesk: View {
         dirty = false
         guard !note.trimmed.isEmpty || note.hasAudio || FileManager.default.fileExists(atPath:note.file.path) else { saveError = false; return }
         note.modified = Date()
-        do { try note.save(); saveError = false } catch { saveError = true }
+        do { try note.save(); saveError = false; NoteSyncHub.shared.changed() } catch { saveError = true }
     }
 
     private func transform(_ operation: String) {

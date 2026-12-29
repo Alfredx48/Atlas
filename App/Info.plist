@@ -3,6 +3,7 @@
 <plist version="1.0"><dict>
 <key>INAlternativeAppNames</key><array><dict><key>INAlternativeAppName</key><string>Light Switch</string></dict></array>
 <key>NSMicrophoneUsageDescription</key><string>Record voice notes on your iPhone or measure sound for music sync. Music sync sends only frequency levels to the paired controller.</string>
+<key>NSFaceIDUsageDescription</key><string>Atlas confirms it’s you before showing the key to your synced notes.</string>
 <key>NSCameraUsageDescription</key><string>TV sync samples colors from the center of your TV picture. Only colors go to your paired PC. No video is saved.</string>
 <key>NSBonjourServices</key><array><string>_atlas-pair._tcp</string><string>_atlas-core._tcp</string></array>
 <key>NSLocalNetworkUsageDescription</key><string>Atlas finds Atlas Desktop and Atlas Core on Wi-Fi and connects to your paired controllers, lights and Home Assistant.</string>

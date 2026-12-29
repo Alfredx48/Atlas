@@ -12,7 +12,7 @@ final class PretendCore {
     func handle(_ device:String,_ body:Data) throws -> Data {
         precondition(body.count <= 3950,"Request leaves no room for the encrypted frame")
         let text=String(decoding:body,as:UTF8.self)
-        precondition(!text.contains("null"))
+        precondition(!text.contains(":null"))
         let data=try JSONSerialization.jsonObject(with:body) as! [String:Any]
         var reply:[String:Any]
         do { reply=try perform(device,data);reply["ok"]=true;reply["message"]="Done" }
@@ -255,7 +255,7 @@ func testNoteSyncing(_ make:() async throws -> NoteSimulation) async throws {
     await fails(.changed) { try await a.sync.resolve(first,text:"From A",keys) }
     try await both()
     agree()
-    let kept=try await b.sync.others(differs),none=try await b.sync.conflicts()
+    let kept=try await b.sync.others()[differs] ?? [],none=try await b.sync.conflicts()
     precondition(kept.map(\.text) == ["From B"] && none.isEmpty)
     print("First sync, chat exclusion and conflict choice passed")
 
@@ -322,7 +322,7 @@ func testNoteSyncing(_ make:() async throws -> NoteSimulation) async throws {
     try await both()
     precondition(a.shelf.live[shared] == nil && b.shelf.live[shared] == nil && b.shelf.trash[shared] != nil)
     // A missing file that nobody deleted is written again.
-    let carried=try await a.sync.others(shared)
+    let carried=try await a.sync.others()[shared] ?? []
     precondition(carried.map(\.text) == ["Combined"])
     a.shelf.live[differs]=nil
     try await both()
@@ -339,7 +339,7 @@ func testNoteSyncing(_ make:() async throws -> NoteSimulation) async throws {
     try await both()
     a.shelf.live[brief]="Never synced";a.shelf.delete(brief)
     try await both()
-    let last=try await b.sync.others(brief)
+    let last=try await b.sync.others()[brief] ?? []
     precondition(b.shelf.live[brief] == nil && last.map(\.text) == ["First"])
     print("Deletion, restore, edit after deletion and erasing passed")
 

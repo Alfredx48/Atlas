@@ -85,7 +85,7 @@ struct NotePayload: Codable, Equatable {
 }
 
 enum NoteSyncProblem: LocalizedError, Equatable {
-    case later(String), off(String), refused(String,String), unverified, damaged, changed, tooLong, crowded, key, unsupported
+    case later(String), off(String), refused(String,String), unverified, damaged, changed, tooLong, crowded, key, forbidden, unsupported
     var errorDescription:String? {
         switch self {
         case .later(let text), .off(let text), .refused(_,let text): return text
@@ -95,6 +95,7 @@ enum NoteSyncProblem: LocalizedError, Equatable {
         case .tooLong: return "This note is too long to sync. It stays on this iPhone."
         case .crowded: return "This note was edited on too many devices to sync. Copy its text into a new note."
         case .key: return "Check the notebook key."
+        case .forbidden: return "Create the notebook from a device with its own admin key. See Atlas Watch in More."
         case .unsupported: return "Update Atlas Core to sync notes."
         }
     }
@@ -286,7 +287,7 @@ struct NoteConflict: Identifiable {
 }
 
 actor NoteSync {
-    typealias Send=(NoteSyncRequest) async throws -> NoteSyncReply
+    typealias Send=@Sendable (NoteSyncRequest) async throws -> NoteSyncReply
     struct State: Codable {
         struct Check: Codable { var lost:Bool; var seen=Set<String>() }
         var notebook,member,epoch,author:String
@@ -388,7 +389,7 @@ actor NoteSync {
     var on:Bool { get throws { try load();return state != nil } }
     var notebook:String? { get throws { try load();return state?.notebook } }
 
-    func start(_ keys:NoteKeys,create:Bool,backup:() throws -> Void) async throws {
+    func start(_ keys:NoteKeys,create:Bool,backup:@Sendable () throws -> Void) async throws {
         try load()
         guard state == nil,!running else { throw NoteSyncProblem.changed }
         running=true
@@ -679,10 +680,14 @@ actor NoteSync {
             return conflict.edits.count > 1 || (conflict.deleted && !conflict.edits.isEmpty) ? conflict : nil
         }
     }
+
     // Texts someone did not pick when they resolved a conflict.
-    func others(_ id:String) throws -> [NotePayload.Copy] {
+    func others() throws -> [String:[NotePayload.Copy]] {
         try load()
-        return records[id]?.tops.flatMap { $0.payload?.others ?? [] } ?? []
+        return records.compactMapValues { record in
+            let copies=record.tops.flatMap { $0.payload?.others ?? [] }
+            return copies.isEmpty ? nil : copies
+        }
     }
 
     private static func leftovers(_ payloads:[NotePayload],without text:String) -> [NotePayload.Copy] {
