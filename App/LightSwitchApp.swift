@@ -258,6 +258,7 @@ struct Home: View {
             }
             Section("Atlas Core") {
                 NavigationLink { RoutineDesk() } label: { Label("Automations",systemImage:"clock.arrow.circlepath") }
+                NavigationLink { NetworkDashboard() } label: { Label("Network", systemImage:"network") }
                 NavigationLink { AtlasWatchView() } label: {
                     Label("Watch & device access", systemImage:"waveform.path.ecg")
                 }
