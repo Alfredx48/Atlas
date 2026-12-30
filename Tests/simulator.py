@@ -51,18 +51,26 @@ p.write_text(s.replace('guard phase == .active, paired else { return }','if fixt
 p=Path("App/Intelligence.swift")
 s=p.read_text().replace('            .onAppear { chat.refresh() }', '''            .onReceive(NotificationCenter.default.publisher(for:.init("Fixture"))) { event in
                 let page = event.object as! Int
-                chat.job?.cancel()
-                chat.job = nil
+                chat.stop()
+                chat.open(.phone,thread:UUID())
                 chat.error = ""
                 chat.draft = ""
                 chat.history.turns = []
-                if page == 15 { chat.history.turns = [ChatTurn(thread:chat.thread,question:"How can I organize my notes?", answer:"Start with a short title. Keep decisions and next steps together.",model:.phone)] }
-                if page == 16 { chat.draft = "Summarize my ideas"; chat.job = Task { try? await Task.sleep(for:.seconds(30)) } }
-                if page == 17 { chat.error = "No reply. Check availability or shorten your message." }
+                if page == 15 { chat.history.turns = [ChatTurn(thread:chat.thread,question:"How can I organize my notes?", answer:"**Start with a short title.**\\n- Keep decisions together.\\n- Add next steps.",model:.phone)] }
+                if page == 16 { chat.showPendingFixture() }
+                if page == 17 { chat.history.turns = [ChatTurn(thread:chat.thread,question:"Summarize my ideas",answer:"",status:.failed,failure:"Connection interrupted.",model:.phone)] }
                 if page == 18 { chat.brain = .desktop }
             }
             .onAppear { chat.refresh() }''')
-p.write_text(s)
+p.write_text(s + """
+extension Conversation {
+    func showPendingFixture() {
+        let turn = ChatTurn(thread:thread,question:"Summarize my ideas",answer:"",status:.pending,model:.phone)
+        history.turns = [turn]
+        runs[thread] = Run(id:UUID(),turn:turn.id,task:Task { try? await Task.sleep(for:.seconds(30)) })
+    }
+}
+""")
 p=Path("App/Workspace.swift")
 s=p.read_text().replace('            .onAppear(perform:reload)','''            .onAppear(perform:reload)
             .onReceive(NotificationCenter.default.publisher(for:.init("Fixture"))) { event in

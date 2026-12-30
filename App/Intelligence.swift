@@ -23,7 +23,9 @@ extension Brain {
 
     func chatRequest(_ text: String) -> DesktopRequest {
         if isPi {return .init(action:"coreChat",target:text,scene:"ask")}
-        return DesktopRequest(action:"privateChatModel",target:tag,scene:text)
+        var request = DesktopRequest(action:"privateChatModel",target:tag,scene:text)
+        request.chatStream = true
+        return request
     }
 
     static func availablePi() async -> Brain? {
@@ -33,7 +35,7 @@ extension Brain {
         return Brain(rawValue:"Pi · "+name)
     }
 
-    func answer(_ text: String) async throws -> String {
+    func answer(_ text: String, onSnapshot: (@Sendable (String) async -> Void)? = nil) async throws -> String {
         switch self {
         case .tiny,.small,.medium:
             guard text.utf8.count<=2400,try JSONEncoder().encode(chatRequest(text)).count<=4068 else {throw WritingError.pi("Shorten your question for Atlas Core.")}
@@ -68,14 +70,24 @@ extension Brain {
         case .phone:
             if #available(iOS 26.0, *) {
                 let session = LanguageModelSession(instructions: "Answer or edit text. You cannot take actions or access devices. Be concise.")
-                return try await session.respond(to: text).content
+                var answer = ""
+                for try await snapshot in session.streamResponse(to: text) {
+                    try Task.checkCancellation()
+                    answer = snapshot.content
+                    await onSnapshot?(answer)
+                }
+                guard !answer.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else {
+                    throw WritingError.pi("iPhone returned an empty reply. Try rephrasing.")
+                }
+                return answer
             }
             throw LinkError.unsupported
         case .desktop, .quick, .detailed:
             guard let host = DesktopClient.desktopHost, let key = DesktopClient.savedKey(for: host) else { throw LinkError.auth }
-            let request = chatRequest(text)
+            var request = chatRequest(text)
+            if onSnapshot == nil { request.chatStream = nil }
             guard text.utf16.count <= 4000, try JSONEncoder().encode(request).count <= 4068 else { throw WritingError.length }
-            let reply = try await DesktopClient.send(request, host:host, key:key, allowFallback:false)
+            let reply = try await DesktopClient.send(request, host:host, key:key, allowFallback:false, onSnapshot:onSnapshot)
             guard let answer = reply.chatText, !answer.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { throw WritingError.desktop }
             return answer
         }
@@ -99,6 +111,7 @@ struct ProcessingChoice: View {
     @State private var probed=false
     @State private var pi:Brain?
     @State private var lastDesktop = Brain.desktop
+    var onPi: (Brain?) -> Void = { _ in }
     var body: some View {
         VStack(alignment:.leading,spacing:10) {
             Picker("Process on",selection:Binding(get:{brain.isPi ? 2 : brain == .phone ? 0 : 1},set:{choice in
@@ -114,7 +127,7 @@ struct ProcessingChoice: View {
                 guard phase == .active else {return}
                 probed=false
                 let result=await Brain.availablePi()
-                if !Task.isCancelled {pi=result;probed=true}
+                if !Task.isCancelled {pi=result;probed=true;onPi(result)}
             }
             if probed && brain.isPi && pi != brain {Text("This Pi model is offline or has changed.").font(.footnote)}
             if brain.tag != nil {
@@ -133,12 +146,19 @@ struct ProcessingChoice: View {
 }
 
 @MainActor final class Conversation: ObservableObject {
-    @Published var requestID = UUID()
+    private struct Run {
+        let id: UUID
+        let turn: UUID
+        let task: Task<Void,Never>
+        var lastSave: ContinuousClock.Instant?
+    }
+    @Published private var runs: [UUID:Run] = [:]
+    var busy: Bool { runs[thread] != nil }
+    var activeTurn: UUID? { runs[thread]?.turn }
     @Published var brain = Brain.phone
     @Published var draft = ""
     @Published var error = ""
-    @Published var job: Task<Void,Never>?
-    @Published var contextNote = ""
+    @Published var contextNotes: [UUID:String] = [:]
     @Published var storageError = ""
     @Published var history = ChatHistory(folder:URL.applicationSupportDirectory.appending(path:"PrivateChats",directoryHint:.isDirectory))
     @Published private var selected: [Brain:UUID] = [:]
@@ -167,6 +187,11 @@ struct ProcessingChoice: View {
         }
         if history.turns.contains(where:{ $0.expires <= Date() }) {
             _ = history.prune()
+            for (key,run) in runs where !history.turns.contains(where:{ $0.id == run.turn }) {
+                run.task.cancel()
+                runs[key] = nil
+                contextNotes[key] = nil
+            }
             persist()
         } else if !storageError.isEmpty { persist() }
     }
@@ -178,35 +203,142 @@ struct ProcessingChoice: View {
     }
 
     func open(_ model: Brain, thread id: UUID? = nil) {
-        guard job == nil else { return }
         drafts[thread] = draft.isEmpty ? nil : draft
         brain = model
         selected[model] = id ?? selected[model] ?? history.turns.last(where:{ $0.model == model })?.thread ?? UUID()
         draft = drafts[thread] ?? ""
         error = ""
-        contextNote = ""
     }
 
     func remove(_ id: UUID) {
+        runs.removeValue(forKey:id)?.task.cancel()
+        contextNotes[id] = nil
         history.turns.removeAll { $0.thread == id }
         drafts[id] = nil
         if selected[brain] == id || thread == id {
             draft = ""
             selected[brain] = UUID()
-            contextNote = ""
             error = ""
         }
         persist()
     }
 
-    func append(question: String, answer: String) {
-        let id = thread
-        selected[brain] = id
-        saved.remove(id)
-        history.turns.append(ChatTurn(thread:id,question:question,answer:answer,model:brain))
-        draft = ""
-        drafts[id] = nil
+    func checkpoint() {
+        if !runs.isEmpty { persist() }
+    }
+
+    func stop() {
+        guard let run = runs.removeValue(forKey:thread) else { return }
+        run.task.cancel()
+        contextNotes[thread] = nil
+        guard let index = history.turns.firstIndex(where:{ $0.id == run.turn }) else { return }
+        history.turns[index].status = .stopped
+        history.turns[index].failure = "Stopped."
         persist()
+    }
+
+    func send(retry: ChatTurn? = nil, wake: Bool = false) {
+        refresh()
+        guard !busy, storageError.isEmpty else { return }
+        let key = thread
+        let model = brain
+        let question = retry?.question ?? draft.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !question.isEmpty else { return }
+        var turn = retry ?? ChatTurn(thread:key,question:question,answer:"",model:model)
+        if let retry {
+            guard retry.thread == key, retry.model == model,
+                  let i = history.turns.firstIndex(where:{ $0.id == retry.id }),
+                  history.turns[i].failure != nil else { return }
+            turn = history.turns[i]
+            if !turn.answer.isEmpty {
+                turn.previous = [turn.previous,turn.answer].compactMap { $0 }.joined(separator:"\n\n")
+            }
+            turn.answer = ""
+            turn.failure = nil
+            turn.status = .pending
+            history.turns[i] = turn
+        } else {
+            selected[model] = key
+            turn.status = .pending
+            history.turns.append(turn)
+        }
+        persist()
+        guard storageError.isEmpty else {
+            if let retry, let index = history.turns.firstIndex(where:{ $0.id == retry.id }) {
+                history.turns[index] = retry
+            } else { history.turns.removeAll { $0.id == turn.id } }
+            return
+        }
+        if retry == nil { draft = ""; drafts[key] = nil }
+        error = ""
+        saved.remove(key)
+        saved.remove(turn.id)
+        contextNotes[key] = wake ? "Waiting for Windows…" : nil
+        let id = UUID()
+        let turnID = turn.id
+        let task = Task { @MainActor in
+            defer { if runs[key]?.id == id { runs[key] = nil } }
+            do {
+                try Task.checkCancellation()
+                if wake { try await wakeDesktop() }
+                try Task.checkCancellation()
+                contextNotes[key] = nil
+                let prompt = try history.prompt(for:turn) { expanded in
+                    guard (!model.isPi || expanded.utf8.count <= 2400), expanded.utf16.count <= 4000 else { return false }
+                    return try JSONEncoder().encode(model.chatRequest(expanded)).count <= 4068
+                }
+                if prompt.limited { contextNotes[key] = "Only part of the conversation fits in this reply." }
+                let answer = try await model.answer(prompt.text) { [weak self] snapshot in
+                    await self?.update(key,id,snapshot)
+                }
+                try Task.checkCancellation()
+                update(key,id,answer,finished:true)
+                if key == thread { AccessibilityNotification.Announcement("Reply ready from " + model.rawValue).post() }
+            } catch {
+                guard runs[key]?.id == id, let index = history.turns.firstIndex(where:{ $0.id == turnID }) else { return }
+                contextNotes[key] = nil
+                history.turns[index].status = .failed
+                let reason: String
+                if let message = (error as? LocalizedError)?.errorDescription, !(error is LinkError) {
+                    reason = message
+                } else if model == .phone {
+                    reason = "iPhone couldn’t finish the reply. Check Apple Intelligence or rephrase the question."
+                } else {
+                    reason = "Lost contact with \(model.rawValue). Check the connection and pairing."
+                }
+                history.turns[index].failure = reason
+                persist()
+            }
+        }
+        runs[key] = Run(id:id,turn:turnID,task:task)
+    }
+
+    private func update(_ key: UUID, _ id: UUID, _ text: String, finished: Bool = false) {
+        guard let run = runs[key], run.id == id,
+              let index = history.turns.firstIndex(where:{ $0.id == run.turn }) else { return }
+        history.turns[index].answer = text
+        if finished { history.turns[index].status = nil }
+        // Checkpoint the first token and terminal states immediately. Bound
+        // full-history writes during fast bursts of tokens.
+        let now = ContinuousClock.now
+        if finished || run.lastSave.map({ now - $0 >= .milliseconds(500) }) ?? true {
+            runs[key]?.lastSave = now
+            persist()
+        }
+    }
+
+    private func wakeDesktop() async throws {
+        guard let core=DesktopClient.coreHost,let coreKey=DesktopClient.savedKey(for:core),
+              let pc=DesktopClient.desktopHost,let key=DesktopClient.savedKey(for:pc) else { throw LinkError.auth }
+        let wake=try await DesktopClient.send(.init(action:"wakePC"),host:core,key:coreKey,allowFallback:false)
+        guard wake.isCore,wake.message.hasPrefix("Wake packet sent") else { throw WritingError.pi("Couldn’t wake Desktop. Check Atlas Core.") }
+        let deadline=ContinuousClock.now.advanced(by:.seconds(90))
+        while ContinuousClock.now<deadline {
+            try await Task.sleep(for:.seconds(4))
+            if let result=try? await DesktopClient.send(.init(action:"station",scene:"status"),host:pc,key:key,allowFallback:false),
+               !result.isCore,(try? JSONDecoder().decode(Station.Snapshot.self,from:Data(result.message.utf8))) != nil { return }
+        }
+        throw WritingError.pi("Desktop didn’t confirm it was awake.")
     }
 
     func saveNote(_ messages: [ChatTurn]) {
@@ -225,8 +357,8 @@ struct Intelligence: View {
     @FocusState private var typing: Bool
     @State private var showingHistory = false
     @State private var deleting = false
-    @State private var fallback:Brain?
-    @State private var wakeOffered=false
+    @State private var following = true
+    @State private var fallback: Brain?
     let connect: () -> Void
     let lights: () -> Void
 
@@ -235,7 +367,7 @@ struct Intelligence: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment:.leading,spacing:20) {
-                        ProcessingChoice(brain:Binding(get:{ chat.brain },set:{ chat.open($0) })).disabled(chat.job != nil)
+                        ProcessingChoice(brain:Binding(get:{ chat.brain },set:{ chat.open($0) }),onPi:{ fallback = $0 })
                         Text("Each exchange stays on this iPhone for 24 hours. Notes stay until you delete them.")
                             .font(.footnote).foregroundStyle(.secondary)
                         if !chat.storageError.isEmpty {
@@ -245,49 +377,37 @@ struct Intelligence: View {
                         if chat.brain != .phone && chat.brain.availability != nil {
                             Button("Connection settings",action:connect)
                         }
-                        if chat.turns.isEmpty && chat.job == nil {
+                        if chat.turns.isEmpty {
                             OrbitBanner(caption:"Private session",title:"Ask Atlas",detail:"Ask a question or draft a message. No tools or web access. Each model has its own conversations.")
                         }
                         ForEach(chat.turns) { turn in
-                            VStack(alignment:.leading,spacing:12) {
-                                Text("You").font(.caption.bold()).foregroundStyle(.secondary)
-                                Text(turn.question).bold()
-                                Text(turn.model.rawValue).font(.caption.bold()).foregroundStyle(Color.amber)
-                                Text(turn.answer).fontDesign(.default).textSelection(.enabled)
-                                Text("Expires \(turn.expires,style:.relative)").font(.caption).foregroundStyle(.secondary)
-                                Button { chat.saveNote([turn]) } label: {
-                                    Label(chat.saved.contains(turn.id) ? "Saved to Workspace" : "Save to Notes",systemImage:chat.saved.contains(turn.id) ? "checkmark" : "note.text.badge.plus")
-                                }.disabled(chat.saved.contains(turn.id)).frame(minHeight:44)
-                            }.frame(maxWidth:.infinity,alignment:.leading).padding().background(Color.ink,in:RoundedRectangle(cornerRadius:22))
+                            message(turn)
                         }
                         if chat.turns.count > 1 {
                             Button(chat.saved.contains(chat.thread) ? "Chat saved to Workspace" : "Save entire chat to Notes") {
                                 chat.saveNote(chat.turns)
-                            }.disabled(chat.saved.contains(chat.thread))
+                            }.disabled(chat.saved.contains(chat.thread) || chat.busy)
                         }
-                        if chat.job != nil {
-
-                            ProgressView("Thinking on " + chat.brain.rawValue + "…")
-                            Button("Stop",action:stop).frame(minHeight:44)
-                        }
-                        if !chat.contextNote.isEmpty { Text(chat.contextNote).font(.footnote).foregroundStyle(.secondary) }
-                        if !chat.error.isEmpty {
-                            Text(chat.error).foregroundStyle(.orange)
-                            if wakeOffered && !chat.draft.isEmpty && chat.brain.tag != nil && chat.job==nil && DesktopClient.coreHost != nil && DesktopClient.desktopHost != nil {
-                                Button("Wake desktop and retry",action:wakeAndRetry)
-                                if let fallback {
-                                    Button("Try on " + fallback.rawValue) {
-                                        let question=chat.draft
-                                        chat.open(fallback,thread:UUID())
-                                        chat.draft=question
-                                        send()
-                                    }
-                                }
-                            }
-                        }
+                        if let note = chat.contextNotes[chat.thread] { Text(note).font(.footnote).foregroundStyle(.secondary) }
+                        if !chat.error.isEmpty { Text(chat.error).foregroundStyle(.orange) }
                         Color.clear.frame(height:1).id("end")
                     }.padding(20)
-                }.onChange(of:chat.job != nil) { proxy.scrollTo("end") }.onChange(of:chat.turns.count) { proxy.scrollTo("end") }
+                }
+                .onScrollPhaseChange { _, phase, context in
+                    if phase == .tracking || phase == .interacting { following = false }
+                    if phase == .idle {
+                        let g = context.geometry
+                        following = g.visibleRect.maxY >= g.contentSize.height - 32
+                    }
+                }
+                .onChange(of:chat.thread, initial:true) { following = true; proxy.scrollTo("end",anchor:.bottom) }
+                .onChange(of:chat.activeTurn) {
+                    if chat.busy { following = true }
+                    if following { proxy.scrollTo("end",anchor:.bottom) }
+                }
+                .onScrollGeometryChange(for:CGSize.self) { $0.contentSize } action: { _,_ in
+                    if following { proxy.scrollTo("end",anchor:.bottom) }
+                }
             }
             .background(Color.midnight)
             .navigationTitle("Intelligence")
@@ -296,12 +416,12 @@ struct Intelligence: View {
                 ToolbarItemGroup(placement:.topBarTrailing) {
                 Button(action:lights) { Image(systemName:"lightbulb") }.accessibilityLabel("Lighting assistant")
                 Button { typing = false; chat.refresh(); showingHistory = true } label: { Image(systemName:"clock.arrow.circlepath") }
-                    .accessibilityLabel("Chat history").disabled(chat.job != nil)
+                    .accessibilityLabel("Chat history")
                 Menu {
                     Button("New chat",systemImage:"square.and.pencil") { chat.open(chat.brain,thread:UUID()) }
                     Button("Delete chat",systemImage:"trash",role:.destructive) { deleting = true }
                         .disabled(chat.turns.isEmpty && chat.draft.isEmpty)
-                } label: { Image(systemName:"ellipsis.circle") }.accessibilityLabel("Chat options").disabled(chat.job != nil)
+                } label: { Image(systemName:"ellipsis.circle") }.accessibilityLabel("Chat options")
                 }
             }
             .scrollDismissesKeyboard(.interactively)
@@ -310,11 +430,14 @@ struct Intelligence: View {
                     TextField("Message Atlas",text:$chat.draft,prompt:Text("Ask").foregroundColor(.white.opacity(0.75)),axis:.vertical)
                         .focused($typing).lineLimit(1...6).padding(12).background(Color.midnight,in:RoundedRectangle(cornerRadius:18))
                         .overlay(RoundedRectangle(cornerRadius:18).stroke(.white.opacity(0.34)))
-                        .disabled(chat.job != nil)
-                    Button(action:send) {
-                        Image(systemName:"arrow.up.circle.fill").font(.largeTitle).frame(minWidth:48,minHeight:48)
-                    }.accessibilityLabel("Send to " + chat.brain.rawValue)
-                        .disabled(chat.job != nil || chat.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || chat.brain.availability != nil || !chat.storageError.isEmpty)
+
+                    Button {
+                        if chat.busy { chat.stop() } else { chat.send() }
+                    } label: {
+                        Image(systemName:chat.busy ? "stop.circle.fill" : "arrow.up.circle.fill")
+                            .font(.largeTitle).frame(minWidth:48,minHeight:48)
+                    }.accessibilityLabel(chat.busy ? "Stop" : "Send to " + chat.brain.rawValue)
+                        .disabled(!chat.busy && (chat.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || chat.brain.availability != nil || !chat.storageError.isEmpty))
                 }.padding(.horizontal).padding(.vertical,10).background(.ultraThinMaterial,in:RoundedRectangle(cornerRadius:24)).padding(.horizontal,12).padding(.bottom,8)
             }
             .confirmationDialog("Delete this conversation? Saved notes will stay in Workspace.",isPresented:$deleting,titleVisibility:.visible) {
@@ -339,100 +462,40 @@ struct Intelligence: View {
                 }
             }
             .onAppear { chat.refresh() }
-            .onDisappear { if chat.job != nil { stop() } }
         }
     }
 
-    private func wakeAndRetry() {
-        guard chat.job==nil,let core=DesktopClient.coreHost,let coreKey=DesktopClient.savedKey(for:core),
-              let pc=DesktopClient.desktopHost,let key=DesktopClient.savedKey(for:pc) else {chat.error="Check your pairings.";return}
-        let id=UUID()
-        chat.requestID=id
-        chat.error=""
-        chat.contextNote="Waiting for Windows…"
-        chat.job=Task { @MainActor in
-            do {
-                let wake=try await DesktopClient.send(.init(action:"wakePC"),host:core,key:coreKey,allowFallback:false)
-                guard id==chat.requestID else {return}
-                guard wake.isCore,wake.message.hasPrefix("Wake packet sent") else {
-                    chat.contextNote=""
-                    chat.error=wake.isCore ? wake.message : "Check your Atlas Core pairing."
-                    chat.job=nil
-                    return
-                }
-                let deadline=ContinuousClock.now.advanced(by:.seconds(90))
-                while ContinuousClock.now<deadline {
-                    try await Task.sleep(for:.seconds(4))
-                    guard chat.requestID==id else {return}
-                    if let result=try? await DesktopClient.send(.init(action:"station",scene:"status"),host:pc,key:key,allowFallback:false),
-                       !result.isCore,(try? JSONDecoder().decode(Station.Snapshot.self,from:Data(result.message.utf8))) != nil,chat.requestID==id {
-                        chat.job=nil
-                        send()
-                        return
+    private func message(_ turn: ChatTurn) -> some View {
+        VStack(alignment:.leading,spacing:12) {
+            Text("You").font(.caption.bold()).foregroundStyle(.secondary)
+            Text(turn.question).bold()
+            Text(turn.model.rawValue).font(.caption.bold()).foregroundStyle(Color.amber)
+            if let previous = turn.previous {
+                DisclosureGroup("Earlier partial reply") { Text(verbatim: previous).textSelection(.enabled) }
+            }
+            if turn.status == .pending && turn.answer.isEmpty {
+                ProgressView("Thinking…")
+            } else if !turn.answer.isEmpty {
+                ChatMarkdown(source:turn.answer).equatable()
+            }
+            if let failure = turn.failure {
+                Text(failure).foregroundStyle(.orange)
+                Button("Try again") { chat.send(retry:turn) }.disabled(chat.busy)
+                if turn.status == .failed && turn.model.tag != nil && DesktopClient.coreHost != nil && DesktopClient.desktopHost != nil {
+                    if let fallback {
+                        Button("Try on " + fallback.rawValue) {
+                            chat.open(fallback,thread:UUID())
+                            chat.draft = turn.question
+                            chat.send()
+                        }.disabled(chat.busy)
                     }
-                }
-            } catch {}
-            guard chat.requestID==id else {return}
-            chat.contextNote=""
-            chat.error="Desktop didn’t confirm it was awake. Your draft is still here."
-            chat.job=nil
-        }
-    }
-
-    private func stop() {
-        chat.requestID = UUID()
-        chat.job?.cancel()
-        chat.contextNote=""
-        wakeOffered=false
-        chat.job = nil
-        chat.error = "Stopped. Your draft is still here."
-    }
-
-    private func send() {
-        guard chat.job == nil, chat.storageError.isEmpty else { return }
-        typing = false
-        fallback=nil
-        wakeOffered=false
-        let prompt = chat.draft.trimmingCharacters(in:.whitespacesAndNewlines)
-        let id = UUID()
-        chat.requestID = id
-        chat.error = ""
-        chat.job = Task { @MainActor in
-            defer { if chat.requestID == id { chat.job = nil } }
-            do {
-                try Task.checkCancellation()
-                chat.refresh()
-                guard chat.storageError.isEmpty else { return }
-                let brain = chat.brain
-                var text = prompt
-                var included = false
-                chat.contextNote = ""
-                for turn in chat.turns.reversed() {
-                    let expanded = "User: " + turn.question + "\nAssistant: " + turn.answer + (included ? "\n" : "\nUser: ") + text
-                    guard (!brain.isPi || expanded.utf8.count<=2400),expanded.utf16.count <= 4000, try JSONEncoder().encode(brain.chatRequest(expanded)).count <= 4068 else {
-                        chat.contextNote = "Only recent messages fit in this reply."
-                        break
-                    }
-                    text = expanded
-                    included = true
-                }
-                let answer = try await brain.answer(text)
-                try Task.checkCancellation()
-                guard id == chat.requestID else { return }
-                chat.append(question:prompt,answer:answer)
-                AccessibilityNotification.Announcement("Reply ready from " + chat.brain.rawValue).post()
-            } catch let failure {
-                if id == chat.requestID {
-                    if chat.brain.tag != nil && !(failure is WritingError) {
-                        let choice=await Brain.availablePi()
-                        guard id==chat.requestID else {return}
-                        wakeOffered=true
-                        fallback=choice
-                    }
-                    guard id==chat.requestID else {return}
-                    chat.error = (failure as? WritingError)?.errorDescription ?? "No reply from \(chat.brain.rawValue). Check availability or shorten your message."
+                    Button("Wake desktop and retry") { chat.send(retry:turn,wake:true) }.disabled(chat.busy)
                 }
             }
-        }
+            Text("Expires \(turn.expires,style:.relative)").font(.caption).foregroundStyle(.secondary)
+            Button { chat.saveNote([turn]) } label: {
+                Label(chat.saved.contains(turn.id) ? "Saved to Workspace" : "Save to Notes",systemImage:chat.saved.contains(turn.id) ? "checkmark" : "note.text.badge.plus")
+            }.disabled(chat.saved.contains(turn.id) || turn.status == .pending).frame(minHeight:44)
+        }.frame(maxWidth:.infinity,alignment:.leading).padding().background(Color.ink,in:RoundedRectangle(cornerRadius:22))
     }
 }

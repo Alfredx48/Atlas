@@ -27,6 +27,7 @@ struct LightSwitchApp: App {
                 }
             }
             .onChange(of: phase, initial: true) { _, next in
+                if next == .background { conversation.checkpoint() }
                 if next != .inactive { NearbyControllers.shared.active(next == .active); NoteSyncHub.shared.active(next == .active) }
                 if next == .active { Task { await ProStore.shared.refresh() } }
             }

@@ -33,10 +33,16 @@ struct ChatTurn: Identifiable, Codable {
     var id = UUID()
     var thread = UUID()
     var created = Date()
-    let question, answer: String
+    let question: String
+    var answer: String
+    // Missing status means a completed turn, including pre-streaming history.
+    enum Status: String, Codable { case pending, failed, stopped }
+    var status: Status?
+    var failure: String?
+    var previous: String?
     let model: Brain
     var expires: Date { created.addingTimeInterval(86400) }
-    var transcript: String { question + "\n\n" + model.rawValue + "\n" + answer }
+    var transcript: String { question + "\n\n" + model.rawValue + "\n" + (previous.map { $0 + "\n\nRetry\n" } ?? "") + answer }
 }
 
 struct ChatHistory {
@@ -48,6 +54,39 @@ struct ChatHistory {
         turns.filter { $0.thread == thread && $0.model == model }
     }
 
+    // Use only messages that preceded this question, including on a retry.
+    func prompt(for turn: ChatTurn, fits: (String) throws -> Bool) rethrows -> (text:String, limited:Bool) {
+        var text = turn.question
+        var included = false
+        for earlier in turns.prefix(while:{ $0.id != turn.id }).reversed()
+            where earlier.thread == turn.thread && earlier.model == turn.model &&
+                earlier.expires > Date() && earlier.status == nil {
+            let start = "User: " + earlier.question + "\nAssistant: "
+            let end = (included ? "\n" : "\nUser: ") + text
+            let expanded = start + earlier.answer + end
+            if try fits(expanded) {
+                text = expanded
+                included = true
+                continue
+            }
+            // A single long reply shouldn't erase all context for the next question.
+            if !included {
+                var low = 0
+                var high = min(4000,earlier.answer.count)
+                while low < high {
+                    let n = (low + high + 1) / 2
+                    let shortened = start + String(earlier.answer.prefix(n)) + "…" + end
+                    if try fits(shortened) {
+                        low = n
+                        text = shortened
+                    } else { high = n - 1 }
+                }
+            }
+            return (text,true)
+        }
+        return (text,false)
+    }
+
     var recent: [ChatTurn] {
         var seen = Set<UUID>()
         return turns.reversed().filter { seen.insert($0.thread).inserted }
@@ -56,7 +95,13 @@ struct ChatHistory {
     mutating func load(now: Date = Date()) throws {
         guard FileManager.default.fileExists(atPath:file.path) else { return }
         turns = try JSONDecoder().decode([ChatTurn].self,from:Data(contentsOf:file))
-        if prune(now:now) { try save() }
+        var changed = prune(now:now)
+        for i in turns.indices where turns[i].status == .pending {
+            turns[i].status = .failed
+            turns[i].failure = "Reply interrupted when Atlas closed."
+            changed = true
+        }
+        if changed { try save() }
     }
 
     mutating func prune(now: Date = Date()) -> Bool {

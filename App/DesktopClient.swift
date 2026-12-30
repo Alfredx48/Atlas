@@ -103,6 +103,56 @@ struct DesktopRequest: Encodable {
     var bands: [Int]? = nil
     var syncSettings: SyncSettings? = nil
     var monitorID: String? = nil
+    var chatStream: Bool? = nil
+}
+
+// Consume one authenticated payload at a time. Only the first response may
+// be a legacy DesktopState. Never replay the prompt to negotiate a version.
+struct DesktopChatStream {
+    private struct Frame: Decodable {
+        let chatSequence: Int?
+        let chatDelta: String?
+        let chatDone: Bool?
+        let chatError: String?
+    }
+
+    struct Failure: LocalizedError {
+        let errorDescription: String?
+    }
+
+    private var sequence = 0
+    private var units = 0
+    private var bytes = 0
+    private(set) var text = ""
+
+    mutating func consume(_ data: Data) throws -> DesktopState? {
+        bytes += data.count
+        guard bytes <= 4 * 1024 * 1024 else { throw LinkError.response }
+        let decoder = JSONDecoder()
+        let frame = try decoder.decode(Frame.self,from:data)
+        if sequence == 0 && frame.chatSequence == nil && frame.chatDelta == nil &&
+            frame.chatDone == nil && frame.chatError == nil {
+            return try decoder.decode(DesktopState.self,from:data)
+        }
+        guard frame.chatSequence == sequence else { throw LinkError.response }
+        if frame.chatDone == true {
+            guard frame.chatDelta == nil else { throw LinkError.response }
+            if let error = frame.chatError {
+                guard !error.isEmpty, error.utf8.count <= 1024 else { throw LinkError.response }
+                throw Failure(errorDescription:error)
+            }
+            guard !text.isEmpty else { throw LinkError.response }
+            return DesktopState(message:"Private chat",lamps:[],scenes:[],recipes:[],proposal:nil,
+                                homeAddress:nil,showName:nil,showID:nil,chatText:text)
+        }
+        guard frame.chatDone == nil, frame.chatError == nil,
+              let delta = frame.chatDelta, !delta.isEmpty, delta.utf16.count <= 8192 else { throw LinkError.response }
+        units += delta.utf16.count
+        guard units <= 65536 else { throw LinkError.response }
+        sequence += 1
+        text += delta
+        return nil
+    }
 }
 
 // One notes sync makes many requests. It checks the home address once and then keeps that answer.
@@ -201,14 +251,16 @@ enum DesktopClient {
         return address
     }
 
-    static func send(_ request: DesktopRequest, host: String, key: Data, allowFallback: Bool = true, route: HomeRoute? = nil) async throws -> DesktopState {
-        do { return try await transmit(request, host: host, key: key, route: route) }
+    typealias Snapshot = @Sendable (String) async -> Void
+
+    static func send(_ request: DesktopRequest, host: String, key: Data, allowFallback: Bool = true, route: HomeRoute? = nil, onSnapshot: Snapshot? = nil) async throws -> DesktopState {
+        do { return try await transmit(request, host: host, key: key, route: route,onSnapshot:onSnapshot) }
         catch ConnectionError.noChallenge {
             try Task.checkCancellation()
             guard allowFallback,
                   let other = routes.fallback(from: host, action: request.action, route: RouteChoice.saved),
                   let otherKey = savedKey(for: other) else { throw ConnectionError.noChallenge }
-            return try await transmit(request, host: other, key: otherKey)
+            return try await transmit(request, host: other, key: otherKey,onSnapshot:onSnapshot)
         }
     }
 
@@ -222,7 +274,7 @@ enum DesktopClient {
         return Array(candidates.prefix(3))
     }
 
-    private static func transmit(_ request: DesktopRequest, host: String, key: Data, route: HomeRoute? = nil) async throws -> DesktopState {
+    private static func transmit(_ request: DesktopRequest, host: String, key: Data, route: HomeRoute? = nil, onSnapshot: Snapshot? = nil) async throws -> DesktopState {
         guard NetworkLight.privateAddress(host) || NetworkLight.tailscaleAddress(host), key.count == 16 else { throw LinkError.address }
         let defaults = UserDefaults.standard
         // An unfamiliar Wi-Fi network may reuse the PC's IP. Authenticate a read
@@ -237,7 +289,7 @@ enum DesktopClient {
                 }
                 if let home {
                     defaults.set(home,forKey:routes.homeKey(host))
-                    do { return authenticated(try await exchange(request,host:home,key:key,alternate:true,home:true),host:host) }
+                    do { return authenticated(try await exchange(request,host:home,key:key,alternate:true,home:true,onSnapshot:onSnapshot),host:host) }
                     catch ConnectionError.noChallenge { await route.failed() }
                 }
             } else {
@@ -248,7 +300,7 @@ enum DesktopClient {
                 try Task.checkCancellation()
                 defaults.set(local,forKey:routes.homeKey(host))
                 if request.action == "list" { return authenticated(snapshot,host:host) }
-                do { return authenticated(try await exchange(request,host:local,key:key,alternate:true,home:true),host:host) }
+                do { return authenticated(try await exchange(request,host:local,key:key,alternate:true,home:true,onSnapshot:onSnapshot),host:host) }
                 catch ConnectionError.noChallenge { break }
             }
             }
@@ -258,12 +310,12 @@ enum DesktopClient {
         let prefersAlternate = defaults.bool(forKey: portKey)
         let result: DesktopState
         do {
-            result = try await exchange(request, host: host, key: key, alternate: prefersAlternate)
+            result = try await exchange(request, host: host, key: key, alternate: prefersAlternate,onSnapshot:onSnapshot)
         } catch ConnectionError.noChallenge {
             try Task.checkCancellation()
-            result = try await exchange(request, host: host, key: key, alternate: !prefersAlternate)
+            result = try await exchange(request, host: host, key: key, alternate: !prefersAlternate,onSnapshot:onSnapshot)
         }
-        if routes.hosts.contains(host) {
+        if routes.hosts.contains(host), request.chatStream != true || result.homeAddress != nil {
             defaults.set(homeCandidate(host: host, paired: host, address: result.homeAddress), forKey: routes.homeKey(host))
         }
         return authenticated(result, host: host)
@@ -278,7 +330,7 @@ enum DesktopClient {
 
     private enum ConnectionError: Error { case noChallenge }
 
-    private static func exchange(_ request: DesktopRequest, host: String, key: Data, alternate: Bool, home: Bool = false, probe: Bool = false) async throws -> DesktopState {
+    private static func exchange(_ request: DesktopRequest, host: String, key: Data, alternate: Bool, home: Bool = false, probe: Bool = false, onSnapshot: Snapshot? = nil) async throws -> DesktopState {
         let parameters = NWParameters.tcp
         if home { parameters.requiredInterfaceType = .wifi }
         let connection = NWConnection(host: NWEndpoint.Host(host), port: alternate ? 43821 : 47821, using: parameters)
@@ -320,14 +372,40 @@ enum DesktopClient {
         }
         timeout.cancel()
         let replyTimeout = DispatchWorkItem { connection.cancel() }
-        queue.asyncAfter(deadline: .now() + (["preview","privateChat","privateChatModel"].contains(request.action) ? 135 : (request.action == "list" || probe ? (home ? 1.5 : 8) : 48)), execute: replyTimeout)
+        let streaming = request.action == "privateChatModel" && request.chatStream == true
+        let seconds: Double
+        if streaming { seconds = 310 }
+        else if ["preview","privateChat","privateChatModel"].contains(request.action) { seconds = 135 }
+        else if request.action == "list" || probe { seconds = home ? 1.5 : 8 }
+        else { seconds = 48 }
+        queue.asyncAfter(deadline:.now() + seconds,execute:replyTimeout)
         defer { replyTimeout.cancel() }
-        let header = try await receive(4)
-        let size = header.reduce(0) { $0 * 256 + Int($1) }
-        guard (29...1048576).contains(size) else { throw LinkError.response }
-        let reply = try await receive(size)
-        let data = try AES.GCM.open(AES.GCM.SealedBox(combined: reply), using: secret, authenticating: packet.prefix(12))
-        var result = try JSONDecoder().decode(DesktopState.self, from: data)
+        var chat = DesktopChatStream()
+        var result: DesktopState
+        while true {
+            try Task.checkCancellation()
+            // Allow the legacy server its full response window. Once a
+            // delta arrives, the desktop has a 30-second model idle limit.
+            let idle = DispatchWorkItem { connection.cancel() }
+            if streaming {
+                queue.asyncAfter(deadline:.now() + (chat.text.isEmpty ? 135 : 45),execute:idle)
+            }
+            defer { idle.cancel() }
+            let header = try await receive(4)
+            let size = header.reduce(0) { $0 * 256 + Int($1) }
+            guard (29...1048576).contains(size) else { throw LinkError.response }
+            let reply = try await receive(size)
+            let data = try AES.GCM.open(AES.GCM.SealedBox(combined:reply),using:secret,authenticating:packet.prefix(12))
+            if !streaming {
+                result = try JSONDecoder().decode(DesktopState.self,from:data)
+                break
+            }
+            if let complete = try chat.consume(data) {
+                result = complete
+                break
+            }
+            await onSnapshot?(chat.text)
+        }
         result.usedHomeWiFi = home
         if !home { UserDefaults.standard.set(alternate, forKey: "controllerPort.\(host)") }
         return result
