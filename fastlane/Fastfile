@@ -13,12 +13,21 @@ lane :internal do
     is_key_content_base64: true
   )
   number = latest_testflight_build_number(api_key: key, app_identifier: APP, initial_build_number: 0) + 1
+  # The app requests production APNs. Enable it before requesting a profile
+  # so an older profile without the entitlement cannot be selected.
+  bundle_id = Spaceship::ConnectAPI::BundleId.find(APP)
+  UI.user_error!("Missing Atlas bundle ID") unless bundle_id
+  push = Spaceship::ConnectAPI::BundleIdCapability::Type::PUSH_NOTIFICATIONS
+  unless bundle_id.get_capabilities.any? { |capability| capability.is_type?(push) }
+    bundle_id.create_capability(push)
+  end
+
   profiles = {}
   team = nil
   { "LightSwitch" => APP, "LightWidget" => "#{APP}.widget" }.each do |target, identifier|
     get_provisioning_profile(
       api_key: key, app_identifier: identifier, force: false,
-      provisioning_name: (target == "LightSwitch" ? "Atlas Notifications Production" : "Light Switch Shared Storage #{target}"),
+      provisioning_name: (target == "LightSwitch" ? "Atlas Shared Storage and Push" : "Light Switch Shared Storage #{target}"),
       ignore_profiles_with_different_name: true, fail_on_name_taken: true
     )
     path = lane_context[SharedValues::SIGH_PROFILE_PATH]
