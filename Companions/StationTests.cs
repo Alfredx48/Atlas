@@ -30,3 +30,14 @@ if(!timer.Set(plan)||timer.Set(plan)||timer.Cancel("99")||timer.Due(plan,99)||!t
 if(!timer.Set(plan)||timer.Due(plan,150)||timer.Pending!=null) throw new Exception("Stale timer");
 if(!timer.Set(plan)||!timer.Due(plan,101)||timer.Due(plan,102)) throw new Exception("Timer must fire once");
 Console.WriteLine("Timer tests passed");
+
+foreach(var action in new[]{"shutdown","restart"}) {
+    int attempts = 0;
+    string result = Station.PowerOutcome(action, () => { attempts++; return 5; });
+    if(attempts != 1 || !result.Contains("exit code 5")) throw new Exception("Missing failure or repeated request");
+    if(!Station.PowerOutcome(action, () => 0).Contains("Completion unverified")) throw new Exception("False completion");
+    if(!Station.PowerOutcome(action, () => null).Contains("unknown")) throw new Exception("Timeout");
+    if(!Station.PowerOutcome(action, () => throw new System.ComponentModel.Win32Exception(2)).Contains("Windows error 2")) throw new Exception("Launch failure");
+    if(!Station.PowerOutcome(action, () => throw new Exception("private")).Contains("unknown")) throw new Exception("Unexpected error");
+}
+Console.WriteLine("Simulated power outcomes passed");

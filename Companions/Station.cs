@@ -31,7 +31,24 @@ internal static class Station
 
     static readonly PowerTimer timer = new();
     static readonly object gate = new();
-    static string? running, lastResult;
+    static string? running, lastResult, powerResult;
+    static bool powerPending;
+    static long? powerResultAt, scriptResultAt;
+
+    internal static string PowerOutcome(string action, Func<int?> execute) {
+        string label = action == "restart" ? "Restart" : "Shutdown";
+        try {
+            return execute() switch {
+                null => $"{label} outcome unknown. Check Windows before retrying.",
+                0 => $"{label} accepted by Windows. Completion unverified.",
+                int code => $"{label} failed. Windows exit code {code}."
+            };
+        } catch(System.ComponentModel.Win32Exception error) {
+            return $"{label} failed to launch. Windows error {error.NativeErrorCode}.";
+        } catch(Exception) {
+            return $"{label} outcome unknown. Check Windows before retrying.";
+        }
+    }
     static bool Coding() {
         try {
             string file = File.ReadAllText(Path.Combine(Folder,"coding.txt")).Trim();
@@ -60,6 +77,7 @@ internal static class Station
                 finally {
                     lock(gate) {
                         running = null;
+                        scriptResultAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                         lastResult = title + (success ? " completed." : " failed. Check the script on Windows.");
                     }
                 }
@@ -77,7 +95,7 @@ internal static class Station
             if(simulated!=null) return simulated(name,target);
             if(name=="status") {
                 lock(gate) return JsonSerializer.Serialize(new {uptime=Environment.TickCount64/60000,scripts=Scripts().Keys,
-                    metrics=StationMonitor.Sample(),coding=Coding(),timer=timer.Pending,running,lastResult});
+                    metrics=StationMonitor.Sample(),coding=Coding(),timer=timer.Pending,running,lastResult,powerResult,powerResultAt,scriptResultAt});
             }
             if(name=="schedule") {
                 PowerTimer.Parse(target,out var confirmed,out var minutes);
@@ -106,10 +124,22 @@ internal static class Station
                 foreach(var arg in new[]{name=="restart"?"/r":"/s","/t","0"}) start.ArgumentList.Add(arg);
             }
             if(name is "restart" or "shutdown") {
+                lock(gate) {
+                    if(powerPending) return "A power request is already pending.";
+                    powerPending = true;
+                    powerResult = null;
+                }
                 _ = Task.Run(async () => {
                     await Task.Delay(1500);
-                    try { using var process=Process.Start(start); }
-                    catch(Exception) { Trace.TraceWarning("Windows power request failed."); }
+                    var outcome = PowerOutcome(name, () => {
+                        using var process = Process.Start(start);
+                        return process != null && process.WaitForExit(5000) ? process.ExitCode : null;
+                    });
+                    lock(gate) {
+                        powerResultAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                        powerResult = outcome;
+                        powerPending = false;
+                    }
                 });
                 return "Power change queued. Check status to verify.";
             }
