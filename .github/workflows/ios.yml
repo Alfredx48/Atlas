@@ -17,6 +17,10 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
           bash scripts/generate-ios-project
           xcodebuild -project LightSwitch.xcodeproj -scheme LightSwitch -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO -derivedDataPath "$RUNNER_TEMP/Derived" build
+      - name: Test thermostat conversions and limits
+        run: |
+          xcrun swiftc App/ClimateValues.swift Tests/ClimateTests.swift -o "$RUNNER_TEMP/climate-tests"
+          "$RUNNER_TEMP/climate-tests"
       - name: Test grouped command timing
         run: |
           xcrun swiftc App/StationNotices.swift Tests/StationNoticesTests.swift -o "$RUNNER_TEMP/station-tests"

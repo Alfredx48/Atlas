@@ -22,12 +22,17 @@ lane :internal do
     bundle_id.create_capability(push)
   end
 
+  homekit = Spaceship::ConnectAPI::BundleIdCapability::Type::HOMEKIT
+  unless bundle_id.get_capabilities.any? { |capability| capability.is_type?(homekit) }
+    bundle_id.create_capability(homekit)
+  end
+
   profiles = {}
   team = nil
   { "LightSwitch" => APP, "LightWidget" => "#{APP}.widget" }.each do |target, identifier|
     get_provisioning_profile(
       api_key: key, app_identifier: identifier, force: false,
-      provisioning_name: (target == "LightSwitch" ? "Atlas Shared Storage and Push" : "Light Switch Shared Storage #{target}"),
+      provisioning_name: (target == "LightSwitch" ? "Atlas Shared Storage Push and HomeKit" : "Light Switch Shared Storage #{target}"),
       ignore_profiles_with_different_name: true, fail_on_name_taken: true
     )
     path = lane_context[SharedValues::SIGH_PROFILE_PATH]
@@ -42,6 +47,9 @@ lane :internal do
     end
     if target == "LightSwitch" && grants["aps-environment"] != "production"
       UI.user_error!("Enable Push Notifications for Atlas and regenerate its distribution profile.")
+    end
+    if target == "LightSwitch" && grants["com.apple.developer.homekit"] != true
+      UI.user_error!("Enable HomeKit for Atlas and regenerate its distribution profile.")
     end
     profiles[identifier] = profile.fetch("Name")
     update_code_signing_settings(
