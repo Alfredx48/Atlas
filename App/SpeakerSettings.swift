@@ -3,6 +3,9 @@ import Foundation
 struct SpeakerChange: Encodable, Equatable {
     var volume: Int?
     var startupVolume: Int?
+    var remoteVolume: Int?
+    var startRemote: Bool?
+    var endRemote: Bool?
     var muted: Bool?
     var reconnect: Bool?
     var sync: Bool?
@@ -19,9 +22,16 @@ struct SpeakerState: Decodable {
     let brightness, sensitivity: Int
     let palette: [String]
     let error: String?
+    let remoteVolume: Int?
+    let remoteActive: Bool?
+
+    func confirmsRemoteStart(expected: Int) -> Bool {
+        valid && connected && error == nil && remoteActive == true &&
+            remoteVolume == expected && volume == expected && (1...100).contains(expected)
+    }
 
     var valid: Bool {
-        (0...100).contains(volume) && [startupVolume, brightness, sensitivity].allSatisfy { (1...100).contains($0) }
+        (remoteVolume.map { (1...100).contains($0) } ?? true) && (0...100).contains(volume) && [startupVolume, brightness, sensitivity].allSatisfy { (1...100).contains($0) }
         && palette.count == 3 && palette.allSatisfy { $0.utf8.count == 6 && $0.allSatisfy(\.isHexDigit) }
     }
 }

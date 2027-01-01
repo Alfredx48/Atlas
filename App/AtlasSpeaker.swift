@@ -10,6 +10,8 @@ struct AtlasSpeaker: View {
     @State private var edit: SpeakerLighting?
     @State private var volume = 15
     @State private var boot = 15
+    @State private var remoteDraft: Int?
+    @State private var remoteWarning: String?
     @State private var editingVolume = false
     @State private var editingBoot = false
     @State private var sending = false
@@ -94,7 +96,41 @@ struct AtlasSpeaker: View {
                 .onChange(of: boot) { _, new in editingBoot = new != state?.startupVolume }
             Button("Save startup volume") { send(SpeakerChange(startupVolume: boot)) }
                 .disabled(boot == value.startupVolume)
+            Divider()
+            remoteControls(value)
         }.disabled(sending).speakerPanel()
+    }
+
+    @ViewBuilder private func remoteControls(_ value: SpeakerState) -> some View {
+        if let preset = value.remoteVolume, let active = value.remoteActive {
+            Label(active ? "Remote session active" : "Remote playback", systemImage: "antenna.radiowaves.left.and.right")
+                .font(.headline)
+            Stepper("Starting volume · \(remoteDraft ?? preset)%", value: Binding(
+                get: { remoteDraft ?? preset },
+                set: { remoteDraft = $0 == preset ? nil : $0 }
+            ), in: 1...100)
+            if let draft = remoteDraft {
+                Button("Save remote preset") { send(SpeakerChange(remoteVolume: draft)) }
+                Button("Cancel edit") { remoteDraft = nil }
+            }
+            Text("Start here before playing in Spotify. Each new session resets Pi volume. Adjustments last across tracks. Starting directly in Spotify skips this step.")
+                .font(.footnote).foregroundStyle(.secondary)
+            if value.muted {
+                Text("The speaker will stay muted until you unmute it.").font(.footnote)
+            }
+            Button(active ? "New session at \(preset)%" : "Start remote session at \(preset)%") {
+                send(SpeakerChange(startRemote: true))
+            }.buttonStyle(.borderedProminent)
+                .disabled(!value.connected || remoteDraft != nil || editingVolume)
+            if active {
+                Button("End session and restore home volume") { send(SpeakerChange(endRemote: true)) }
+                    .disabled(value.playing)
+                if value.playing { Text("Pause Spotify before ending the session.").font(.footnote) }
+            }
+            if let remoteWarning { Text(remoteWarning).foregroundStyle(.orange).font(.footnote) }
+        } else {
+            Text("Update Atlas Core to use remote starting volume.").font(.footnote)
+        }
     }
 
     @ViewBuilder private func lighting(_ value: SpeakerState) -> some View {
@@ -181,6 +217,7 @@ struct AtlasSpeaker: View {
             return
         }
         let current = revision
+        let expected = state?.remoteVolume
         do {
             let reply = try await DesktopClient.send(DesktopRequest(action: "speaker", speaker: change),
                                                       host: host, key: key, allowFallback: false)
@@ -203,6 +240,21 @@ struct AtlasSpeaker: View {
             state = result
             problem = reply.error
             if change != nil && failure == nil { notice = reply.message }
+            if let saved = change?.remoteVolume, result.remoteVolume == saved, failure == nil {
+                remoteDraft = nil
+            }
+            if change?.startRemote == true {
+                guard failure == nil, let expected, result.confirmsRemoteStart(expected: expected) else {
+                    remoteWarning = "Starting volume wasn’t confirmed. Spotify was not opened."
+                    return
+                }
+                remoteWarning = nil
+                guard phase == .active, let url = URL(string: "spotify:") else { return }
+                let opened = await UIApplication.shared.open(url, options: [:])
+                if !opened { remoteWarning = "Volume set. Open Spotify and select Atlas Speaker." }
+            } else if change?.endRemote == true && result.remoteActive == false {
+                remoteWarning = nil
+            }
         } catch {
             guard current == revision, !Task.isCancelled else { return }
             problem = "Couldn’t reach Atlas Core. Check Wi-Fi or Tailscale and try again."
