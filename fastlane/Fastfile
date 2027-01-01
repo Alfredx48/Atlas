@@ -34,7 +34,7 @@ lane :internal do
   { "LightSwitch" => APP, "LightWidget" => "#{APP}.widget" }.each do |target, identifier|
     get_provisioning_profile(
       api_key: key, app_identifier: identifier, force: false,
-      provisioning_name: (target == "LightSwitch" ? "Atlas iOS WeatherKit Distribution v2" : "Light Switch Shared Storage #{target}"),
+      provisioning_name: (target == "LightSwitch" ? "Atlas iOS WeatherKit Distribution v3" : "Light Switch Shared Storage #{target}"),
       ignore_profiles_with_different_name: true, fail_on_name_taken: true
     )
     path = lane_context[SharedValues::SIGH_PROFILE_PATH]
@@ -54,9 +54,10 @@ lane :internal do
       UI.user_error!("Enable HomeKit for Atlas and regenerate its distribution profile.")
     end
     if target == "LightSwitch"
-      # A provisioning profile is an allowlist. Xcode checks it during signing.
-      weather = grants.fetch("com.apple.developer.weatherkit", :absent)
-      UI.message("WeatherKit profile entry: #{weather == true ? 'enabled' : weather == :absent ? 'absent' : weather.class.name}")
+      unless grants["com.apple.developer.weatherkit"] == true
+        UI.user_error!("Apple did not grant WeatherKit to #{APP} in #{profile.fetch('Name')}. Check Capabilities and App Services for this exact App ID before retrying.")
+      end
+      UI.success("WeatherKit confirmed in the iPhone provisioning profile")
     end
     profiles[identifier] = profile.fetch("Name")
     update_code_signing_settings(
