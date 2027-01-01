@@ -59,7 +59,7 @@ struct DNSSnapshot {
     }
     struct Sample: Decodable { let timestamp: Double; let total, blocked: Int }
     struct Top: Decodable { let domain: String; let count: Int }
-    struct Entry: Decodable { let domain: String; let enabled: Bool }
+    struct Entry: Decodable { let domain: String; let enabled: Bool; let groups: [Int]? }
     struct Event: Decodable { let id: Int; let time: Double; let domain: String }
     let summary: Summary
     let filter: Filter

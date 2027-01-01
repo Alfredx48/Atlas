@@ -58,6 +58,11 @@ struct NetworkDashboard: View {
             if connected {
                 if let report { overview(report); domains(report) }
                 Section {
+                    NavigationLink { RewardSettings() } label: {
+                        Label("Rewarded Ads · 2 minutes", systemImage: "play.circle")
+                    }
+                }
+                Section {
                     Button(busy ? "Checking Pi-hole…" : "Refresh now") { Task { await load() } }
                     Button("Forget Pi-hole login",role:.destructive) { forget = true }
                 } footer: { Text("Disconnecting removes the saved app password. Your Wi-Fi DNS settings stay the same.") }
@@ -99,6 +104,7 @@ struct NetworkDashboard: View {
         .confirmationDialog("Remove the saved Pi-hole connection?",isPresented:$forget,titleVisibility:.visible) {
             Button("Disconnect",role:.destructive) {
                 do {
+                    try RewardAccess.forget()
                     try DNSVault.forget()
                     connected = false; report = nil; host = ""; domain = ""; issue = ""
                 } catch { issue = DNSProblem.storage.localizedDescription }
@@ -177,12 +183,14 @@ struct NetworkDashboard: View {
                     Text(entry.domain)
                     if !entry.enabled { Text("Disabled").font(.caption) }
                     Spacer()
-                    Button("Remove",role:.destructive) { pending = .remove(entry.domain) }
-                        .disabled(!issue.isEmpty)
+                    if entry.groups == [0] {
+                        Button("Remove",role:.destructive) { pending = .remove(entry.domain) }
+                            .disabled(!issue.isEmpty)
+                    } else { Text("Group rule").font(.caption) }
                 }
             }
         } header: { Text("Exact allowlist") } footer: {
-            Text("New exceptions apply to the default group. Removing a rule deletes it for every group assigned to it.")
+            Text("New exceptions apply to the default group. Manage group rules in Pi-hole.")
         }
     }
 
@@ -226,6 +234,103 @@ private extension DNSChange {
         case .resume: return "Turn filtering on and clear any existing timer."
         case .allow(let name): return "Allow \(name) in the default group. This may let ads and trackers through."
         case .remove(let name): return "Delete the exact rule for \(name) from all assigned groups. Blocklists may block it again."
+        }
+    }
+}
+
+private struct RewardSettings: View {
+    @Environment(\.scenePhase) private var phase
+    @State private var paired = false
+    @State private var code = ""
+    @State private var status: RewardAccess.Status?
+    @State private var end = Date.distantPast
+    @State private var busy = false
+    @State private var error = ""
+
+    var body: some View {
+        Form {
+            Section {
+                if let status {
+                    LabeledContent("Phone", value: status.phone)
+                    if status.remaining > 0 {
+                        HStack {
+                            Text("Time left")
+                            Spacer()
+                            Text(timerInterval: Date.distantPast...end, countsDown: true)
+                                .monospacedDigit().multilineTextAlignment(.trailing)
+                        }
+                        Button("End now") { Task { await run(.stop) } }
+                    } else {
+                        Button("Allow for 2 minutes") { Task { await run(.start) } }
+                    }
+                }
+                if !paired {
+                    Text("Set up Atlas Rewards on your Pi with this phone’s reserved DNS address and the exact domains you need. Enter its code below.")
+                    SecureField("Pi helper code", text: $code)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Button("Pair with Pi") { Task { await run(.status) } }.disabled(code.isEmpty)
+                } else {
+                    Button("Refresh status") { Task { await run(.status) } }
+                }
+                if busy { ProgressView() }
+                if !error.isEmpty { Text(error).foregroundStyle(.orange) }
+            } footer: {
+                Text("Return to your game and retry the video. Other apps on this phone can use the same domains during the two minutes. Tapping again won’t extend the timer.")
+            }
+            if let status {
+                Section("Temporary exceptions") {
+                    ForEach(status.domains, id: \.self) { Text($0) }
+                }
+            }
+            if paired {
+                Section("Control Center") {
+                    Text("Open Control Center, touch and hold, tap Add a Control, then search for Rewarded Ads.")
+                    Button("Forget helper", role: .destructive) {
+                        do {
+                            try RewardAccess.forget()
+                            paired = false
+                            status = nil
+                            error = ""
+                        } catch { self.error = error.localizedDescription }
+                    }
+                }
+            }
+        }
+        .disabled(busy)
+        .navigationTitle("Rewarded Ads")
+        .task(id: phase) {
+            if phase == .active { await run(.status, automatic: true) }
+        }
+        .task(id: end) {
+            guard end > Date() else { return }
+            try? await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow) + 1))
+            if !Task.isCancelled && phase == .active && paired { await run(.status) }
+        }
+    }
+
+    @MainActor private func run(_ action: RewardAccess.Action, automatic: Bool = false) async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let saved = try RewardAccess.saved()
+            paired = saved != nil
+            if automatic && !paired { return }
+            guard let host = try DNSVault.load()?.base().host,
+                  saved == nil || saved?.host == host else { throw RewardError.setup }
+            let access = saved ?? RewardAccess(host: host, token: code.trimmingCharacters(in: .whitespacesAndNewlines))
+            let fresh = try await access.send(action)
+            if saved == nil {
+                try access.save()
+                code = ""
+                paired = true
+            }
+            error = ""
+            status = fresh
+            end = fresh.remaining == 0 ? .distantPast : Date().addingTimeInterval(Double(fresh.remaining))
+        } catch {
+            status = nil
+            self.error = error.localizedDescription
         }
     }
 }

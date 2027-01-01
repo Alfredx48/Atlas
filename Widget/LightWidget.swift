@@ -55,6 +55,18 @@ struct LightBrightnessControl: ControlWidget {
     }
 }
 
+struct RewardedAdControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "Atlas.RewardedAd") {
+            ControlWidgetButton(action: StartRewardedAd()) {
+                Label("Rewarded Ads · 2 min", systemImage: "play.circle")
+            }
+        }
+        .displayName("Rewarded Ads")
+        .description("Allow selected ad domains for the paired phone for two minutes. Pair in Atlas → Network first.")
+    }
+}
+
 @main
 struct LightWidgets: WidgetBundle {
     var body: some Widget {
@@ -62,5 +74,6 @@ struct LightWidgets: WidgetBundle {
         AllLightsControl()
         LightBrightnessControl()
         LightActionControl()
+        RewardedAdControl()
     }
 }
