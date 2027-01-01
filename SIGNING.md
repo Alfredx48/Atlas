@@ -18,3 +18,17 @@ If you have the original, use `./scripts/signing copy "your file.p12"` for DIST_
 2. In [Certificates](https://developer.apple.com/account/resources/certificates/list), choose + and Apple Distribution. If Apple has no free slot, stop and recover the existing backup. Upload LightSwitch.certSigningRequest from Downloads. Download the new certificate there as distribution.cer.
 3. Run `./scripts/signing certificate` in WSL. Choose a strong unique export password when prompted twice. Save it in your password manager. Paste the copied value into DIST_CERT_P12_BASE64 and use the password for DIST_CERT_PASSWORD. To copy again use `./scripts/signing copy`.
 4. Securely back up ~/.light-switch-signing/distribution.p12 and the API key separately from the password. The helper stores the unencrypted private key with owner-only permissions outside Git. Once you have verified your encrypted backup, remove the loose private key from that folder.
+
+## Climate weather
+
+Before signing the first WeatherKit build, edit the Atlas iPhone App ID in
+[Apple Developer](https://developer.apple.com/help/account/services/weatherkit/).
+Enable WeatherKit in both App Services and Capabilities. The internal lane requests
+a new distribution profile and checks for the WeatherKit entitlement. The widget
+doesn't use WeatherKit.
+
+On a device, check Climate with location access denied first. Home weather and
+thermostat controls should work independently. Allow approximate location while
+using Atlas and check that a second city appears away from home. Return to Climate
+with access disabled and verify the local reading disappears. City detection uses
+the locality of an approximate fix and can be inaccurate near a boundary.

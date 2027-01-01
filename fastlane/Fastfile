@@ -32,7 +32,7 @@ lane :internal do
   { "LightSwitch" => APP, "LightWidget" => "#{APP}.widget" }.each do |target, identifier|
     get_provisioning_profile(
       api_key: key, app_identifier: identifier, force: false,
-      provisioning_name: (target == "LightSwitch" ? "Atlas Shared Storage Push and HomeKit" : "Light Switch Shared Storage #{target}"),
+      provisioning_name: (target == "LightSwitch" ? "Atlas Shared Storage Push HomeKit Weather" : "Light Switch Shared Storage #{target}"),
       ignore_profiles_with_different_name: true, fail_on_name_taken: true
     )
     path = lane_context[SharedValues::SIGH_PROFILE_PATH]
@@ -50,6 +50,9 @@ lane :internal do
     end
     if target == "LightSwitch" && grants["com.apple.developer.homekit"] != true
       UI.user_error!("Enable HomeKit for Atlas and regenerate its distribution profile.")
+    end
+    if target == "LightSwitch" && grants["com.apple.developer.weatherkit"] != true
+      UI.user_error!("Enable WeatherKit under both App Services and Capabilities for Atlas and regenerate the distribution profile.")
     end
     profiles[identifier] = profile.fetch("Name")
     update_code_signing_settings(

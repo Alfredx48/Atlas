@@ -56,6 +56,7 @@ struct AtlasClimate: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(spacing: 18) {
+                    OutdoorClimate()
                     if homes.denied {
                         ContentUnavailableView("Apple Home access is off", systemImage: "house",
                             description: Text("Allow Atlas access in Settings → Privacy & Security → HomeKit."))
