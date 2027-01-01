@@ -1,5 +1,7 @@
 require "plist"
 require "shellwords"
+require "open3"
+require "tmpdir"
 
 APP = "com.alfredx48.lightswitch"
 ROOT = File.expand_path("..", FastlaneCore::FastlaneFolder.path)
@@ -32,7 +34,7 @@ lane :internal do
   { "LightSwitch" => APP, "LightWidget" => "#{APP}.widget" }.each do |target, identifier|
     get_provisioning_profile(
       api_key: key, app_identifier: identifier, force: false,
-      provisioning_name: (target == "LightSwitch" ? "Atlas Shared Storage Push HomeKit Weather" : "Light Switch Shared Storage #{target}"),
+      provisioning_name: (target == "LightSwitch" ? "Atlas iOS WeatherKit Distribution v2" : "Light Switch Shared Storage #{target}"),
       ignore_profiles_with_different_name: true, fail_on_name_taken: true
     )
     path = lane_context[SharedValues::SIGH_PROFILE_PATH]
@@ -51,8 +53,10 @@ lane :internal do
     if target == "LightSwitch" && grants["com.apple.developer.homekit"] != true
       UI.user_error!("Enable HomeKit for Atlas and regenerate its distribution profile.")
     end
-    if target == "LightSwitch" && grants["com.apple.developer.weatherkit"] != true
-      UI.user_error!("Enable WeatherKit under both App Services and Capabilities for Atlas and regenerate the distribution profile.")
+    if target == "LightSwitch"
+      # A provisioning profile is an allowlist. Xcode checks it during signing.
+      weather = grants.fetch("com.apple.developer.weatherkit", :absent)
+      UI.message("WeatherKit profile entry: #{weather == true ? 'enabled' : weather == :absent ? 'absent' : weather.class.name}")
     end
     profiles[identifier] = profile.fetch("Name")
     update_code_signing_settings(
@@ -73,6 +77,22 @@ lane :internal do
       testFlightInternalTestingOnly: true
     }
   )
+  # Check the actual exported app before any upload. Never print the profile.
+  Dir.mktmpdir("atlas-verify-") do |dir|
+    sh("ditto", "-x", "-k", ipa, dir, log: false)
+    apps = Dir.glob(File.join(dir, "Payload", "*.app"))
+    UI.user_error!("Expected one exported Atlas app") unless apps.length == 1
+    xml, _, status = Open3.capture3("/usr/bin/codesign", "-d", "--entitlements", ":-", apps.first)
+    signed = status.success? && Plist.parse_xml(xml)
+    unless signed && signed["application-identifier"] == "#{team}.#{APP}" &&
+           signed["com.apple.developer.weatherkit"] == true &&
+           signed["com.apple.developer.homekit"] == true &&
+           signed["aps-environment"] == "production" &&
+           signed.fetch("com.apple.security.application-groups", []).include?("group.#{APP}")
+      UI.user_error!("Exported Atlas app failed signing and capability checks")
+    end
+    UI.success("Atlas build #{number} verified with WeatherKit, HomeKit, push and shared storage")
+  end
   upload_to_testflight(api_key: key, ipa: ipa, app_identifier: APP,
                        distribute_external: false, skip_submission: true,
                        skip_waiting_for_build_processing: false)
