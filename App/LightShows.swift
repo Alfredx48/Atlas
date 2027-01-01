@@ -88,6 +88,7 @@ struct LightShows: View {
     let palette: AssistantProposal?
     @Environment(\.scenePhase) private var phase
     @Environment(\.dismiss) private var dismiss
+    @State private var showSpeaker = false
     @State private var style = "Aurora"
     @State private var seconds = 2
     @State private var detectedCore: Bool?
@@ -160,6 +161,14 @@ struct LightShows: View {
                         choices(presets)
                         Text("Music & TV").font(.headline).padding(.top, 4)
                         choices(sources)
+                        if isCore || DesktopClient.coreHost != nil {
+                            Portal(icon: "hifispeaker.2.fill", title: "Atlas Speaker", detail: "Sync lights to music on the Pi") {
+                                showSpeaker = true
+                            }.disabled(sampling || running)
+                            if sampling || running {
+                                Text("Stop this show before starting speaker sync.").font(.footnote)
+                            }
+                        }
                         Text("Quick picks").font(.headline).padding(.top, 4)
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack {
@@ -194,6 +203,7 @@ struct LightShows: View {
             }
             .refreshable { if !sampling && !busy { await reload() } }
             .onDisappear { if sampling { stop() } }
+            .sheet(isPresented: $showSpeaker) { AtlasSpeaker(lightingFirst: true) }
             .fileImporter(isPresented: $choosingAudio, allowedContentTypes: [.audio]) { result in
                 if case let .success(url) = result { track = url; choose("File") }
             }

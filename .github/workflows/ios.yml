@@ -17,6 +17,10 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
           bash scripts/generate-ios-project
           xcodebuild -project LightSwitch.xcodeproj -scheme LightSwitch -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO -derivedDataPath "$RUNNER_TEMP/Derived" build
+      - name: Test speaker settings
+        run: |
+          xcrun swiftc App/SpeakerSettings.swift Tests/SpeakerTests.swift -o "$RUNNER_TEMP/speaker-tests"
+          "$RUNNER_TEMP/speaker-tests"
       - name: Test home and away weather selection
         run: |
           xcrun swiftc App/WeatherCity.swift Tests/WeatherCityTests.swift -o "$RUNNER_TEMP/weather-tests"
@@ -29,7 +33,7 @@ jobs:
         run: |
           xcrun swiftc App/StationNotices.swift Tests/StationNoticesTests.swift -o "$RUNNER_TEMP/station-tests"
           "$RUNNER_TEMP/station-tests"
-          xcrun swiftc App/ChatHistory.swift Tests/ChatHistoryTests.swift App/Nearby.swift Tests/ApprovalTests.swift App/DesktopClient.swift App/NoteSync.swift App/Memo.swift App/MemoShelf.swift Tests/NoteSyncTests.swift App/AssistantPlan.swift App/LampLinks.swift App/NetworkPackets.swift Tests/NetworkTests.swift App/SceneMatch.swift Tests/SceneMatchTests.swift App/PowerBatch.swift App/GalleryRecipe.swift Shared/LightLook.swift Shared/HueStatus.swift Shared/LightScene.swift Shared/Bulb.swift Shared/Diagnostics.swift Shared/ProAccess.swift Shared/WidgetPreset.swift Tests/PowerBatchTests.swift -o "$RUNNER_TEMP/power-tests"
+          xcrun swiftc App/ChatHistory.swift Tests/ChatHistoryTests.swift App/Nearby.swift Tests/ApprovalTests.swift App/DesktopClient.swift App/SpeakerSettings.swift App/NoteSync.swift App/Memo.swift App/MemoShelf.swift Tests/NoteSyncTests.swift App/AssistantPlan.swift App/LampLinks.swift App/NetworkPackets.swift Tests/NetworkTests.swift App/SceneMatch.swift Tests/SceneMatchTests.swift App/PowerBatch.swift App/GalleryRecipe.swift Shared/LightLook.swift Shared/HueStatus.swift Shared/LightScene.swift Shared/Bulb.swift Shared/Diagnostics.swift Shared/ProAccess.swift Shared/WidgetPreset.swift Tests/PowerBatchTests.swift -o "$RUNNER_TEMP/power-tests"
           cp Shared/ExtraScenes.json "$RUNNER_TEMP/"
           "$RUNNER_TEMP/power-tests"
       - name: Verify embedded widget and app metadata

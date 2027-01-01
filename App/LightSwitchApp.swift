@@ -48,6 +48,7 @@ struct Home: View {
     @Environment(\.scenePhase) private var phase
     @State private var refreshedOnEntry = false
     @State private var pendingPower: PowerAction?
+    @State private var showSpeaker = false
     @State private var showClimate = false
     @State private var showTV = false
     @State private var showPro = false
@@ -76,7 +77,7 @@ struct Home: View {
         if connectAfterSheet { connectAfterSheet = false; configure() }
     }
     private var canSwitch: Bool {
-        guard !stationOpen, !showClimate, !showTV, !lightingOpen, !galleryOpen, !syncOpen, !showPro else { return false }
+        guard !stationOpen, !showSpeaker, !showClimate, !showTV, !lightingOpen, !galleryOpen, !syncOpen, !showPro else { return false }
         return tab == 0 || (tab == 1 && devicesAtRoot && sceneIdle && editor == nil && editing == nil && removing == nil)
     }
 
@@ -107,6 +108,7 @@ struct Home: View {
                 try? Diagnostics.build.write(to: marker, atomically: true, encoding: .utf8)
             }
         }
+        .sheet(isPresented: $showSpeaker) { AtlasSpeaker() }
         .sheet(isPresented: $showClimate) { AtlasClimate() }
         .sheet(isPresented: $showTV, onDismiss: finishSheet) { AtlasTVRemote { connectAfterSheet = true; showTV = false } }
         .sheet(isPresented: $stationOpen, onDismiss: finishSheet) { Station { connectAfterSheet = true; stationOpen = false } }
@@ -129,6 +131,7 @@ struct Home: View {
                     Text("Quick access").font(.title2.bold()).padding(.vertical, 6).accessibilityAddTraits(.isHeader)
                     Portal(icon: "lightbulb.2.fill", title: "Lights", detail: hue.bulbs.isEmpty ? "Set up a light" : "\(hue.bulbs.filter { $0.isOn }.count) of \(hue.bulbs.count) on · Last known") { tab = 1 }
                     Portal(icon: "thermometer.medium", title: "Climate", detail: "Thermostats in Apple Home") { showClimate = true }
+                    Portal(icon: "hifispeaker.2.fill", title: "Speaker", detail: "Spotify volume and Light Sync") { showSpeaker = true }
                     Portal(icon: "tv", title: "TV remote", detail: "LG webOS via Atlas Core") { showTV = true }
                     Portal(icon: "desktopcomputer", title: "Workstation", detail: "PC controls and T3 Code") { stationOpen = true }
                     Portal(icon: "waveform", title: "Sync", detail: host.isEmpty ? "Connect a controller" : "Music, shows and screen") { openSync() }

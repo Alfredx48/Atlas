@@ -67,6 +67,7 @@ struct DesktopState: Decodable {
     var access, client: Grant?
     var key, error: String?
     var chatText: String?
+    var speaker: SpeakerState?
     var tvStatus: String?
     var tvInput: String?
     var tvVolume: Int?
@@ -103,7 +104,8 @@ struct DesktopRequest: Encodable {
     var bands: [Int]? = nil
     var syncSettings: SyncSettings? = nil
     var monitorID: String? = nil
-    var chatStream: Bool? = nil
+    var chatStream: Bool?
+    var speaker: SpeakerChange? = nil
 }
 
 // Consume one authenticated payload at a time. Only the first response may
