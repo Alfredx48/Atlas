@@ -161,13 +161,11 @@ struct LightShows: View {
                         choices(presets)
                         Text("Music & TV").font(.headline).padding(.top, 4)
                         choices(sources)
-                        if isCore || DesktopClient.coreHost != nil {
-                            Portal(icon: "hifispeaker.2.fill", title: "Atlas Speaker", detail: "Sync lights to music on the Pi") {
-                                showSpeaker = true
-                            }.disabled(sampling || running)
-                            if sampling || running {
-                                Text("Stop this show before starting speaker sync.").font(.footnote)
-                            }
+                        Portal(icon: "hifispeaker.2.fill", title: "Atlas Speaker", detail: "Sync lights to music on the Pi") {
+                            showSpeaker = true
+                        }.disabled(sampling || running)
+                        if sampling || running {
+                            Text("Stop this show before starting speaker sync.").font(.footnote)
                         }
                         Text("Quick picks").font(.headline).padding(.top, 4)
                         ScrollView(.horizontal, showsIndicators: false) {

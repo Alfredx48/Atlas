@@ -118,6 +118,7 @@ private struct ConnectionSettings: View {
     @State private var tailscale = true
     @State private var working = false
     @State private var adding = false
+    @State private var openSpeaker = false
     @ObservedObject private var discovery = NearbyControllers.shared
     @State private var approval = ""
     @State private var invitation: Task<Void,Never>?
@@ -142,6 +143,11 @@ private struct ConnectionSettings: View {
                         Button("Cancel request",role:.cancel) { invitation?.cancel() }
                     }.listRowBackground(Color.ink)
                 } else {
+                Section {
+                    Button { openSpeaker = true } label: {
+                        Label("Atlas Speaker · Pair or manage a Pi", systemImage: "hifispeaker.2.fill")
+                    }.disabled(working)
+                }.listRowBackground(Color.ink)
                 if DesktopClient.routes.hosts.count < 2 {
                     Section("Nearby on Wi-Fi") {
                         ForEach(available) { device in
@@ -250,6 +256,7 @@ private struct ConnectionSettings: View {
                 }
                 if working && approval.isEmpty { ProgressView("Contacting controller…") }
             }
+            .sheet(isPresented: $openSpeaker) { AtlasSpeaker() }
             .onAppear { loadHomeIP() }
             .onChange(of: choice) { _, route in
                 if route != .pc, let core = DesktopClient.coreHost, host != core { select(core) }

@@ -21,6 +21,19 @@ import Foundation
         precondition(change?.targets == ["a"] && change?.volume == nil)
         draft.enabled = false
         precondition(draft.change(available: [])?.sync == false)
+        precondition(state.lightDelayMs == nil && draft.lightDelayMs == 0)
+        for delay in [-1, 0, 25, 275, 1000, 1001] {
+            let timed = try decode(json.replacingOccurrences(of: "{", with: "{\"lightDelayMs\":\(delay),"))
+            precondition(timed.valid == (0...1000).contains(delay))
+            guard timed.valid else { continue }
+            let timedDraft = SpeakerLighting(timed)
+            precondition(timedDraft.lightDelayMs == delay)
+            precondition(timedDraft.change(available: ["a"])?.lightDelayMs == nil)
+            let request = timedDraft.change(available: ["a"], supportsDelay: true)
+            let bytes = try JSONEncoder().encode(request)
+            let payload = try JSONSerialization.jsonObject(with: bytes) as? [String: Any]
+            precondition(payload?["lightDelayMs"] as? Int == delay)
+        }
         let patch = try JSONEncoder().encode(SpeakerChange(volume: 0))
         precondition(String(decoding: patch, as: UTF8.self) == #"{"volume":0}"#)
         precondition(!state.confirmsRemoteStart(expected: 10))
@@ -40,6 +53,30 @@ import Foundation
         }
         let start = try JSONEncoder().encode(SpeakerChange(startRemote: true))
         precondition(String(decoding: start, as: UTF8.self) == #"{"startRemote":true}"#)
-        print("Speaker settings checks passed")
+        let local = "192.168.2.8"
+        let allowed: (String) -> Bool = { $0 == local }
+        let code = "000102030405060708090a0B0c0D0E0F"
+        let qr = "atlas-speaker:v1:\(local):\(code)"
+        guard var owner = SpeakerOwner.scan(qr, isLocal: allowed) else { fatalError("Invalid Pi invitation") }
+        precondition(owner.host == local && owner.key == Data(0..<16))
+        precondition(SpeakerOwner.parse(host: local, code: code, isLocal: allowed) == owner)
+        precondition(owner.authenticates("0123456789abcdef") && !owner.authenticates(nil))
+        owner.speakerID = "0123456789abcdef"
+        precondition(!owner.authenticates("0123456789abcde0"))
+        precondition(owner.authenticates("0123456789abcdef"))
+        let stored = try JSONDecoder().decode(SpeakerOwner.self, from: JSONEncoder().encode(owner))
+        precondition(stored == owner)
+        for invalid in ["", qr + ":", qr + "a", String(qr.dropLast()), qr + "\n",
+                        qr.replacingOccurrences(of: "v1", with: "v2"),
+                        qr.replacingOccurrences(of: local, with: "8.8.8.8"),
+                        qr.replacingOccurrences(of: "00", with: "+0"),
+                        qr.replacingOccurrences(of: "00", with: "gg"),
+                        qr.replacingOccurrences(of: "00", with: "０") ] {
+            precondition(SpeakerOwner.scan(invalid, isLocal: allowed) == nil)
+        }
+        let candidates = [local, "A", "B", "B", "C", "D"]
+        precondition(owner.candidates(nearby: candidates, writing: true) == [local])
+        precondition(owner.candidates(nearby: candidates, writing: false) == [local, "A", "B", "C"])
+        print("Speaker settings and pairing checks passed")
     }
 }

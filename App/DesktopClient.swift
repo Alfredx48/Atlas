@@ -68,6 +68,7 @@ struct DesktopState: Decodable {
     var key, error: String?
     var chatText: String?
     var speaker: SpeakerState?
+    var speakerID: String?
     var tvStatus: String?
     var tvInput: String?
     var tvVolume: Int?
@@ -328,6 +329,25 @@ enum DesktopClient {
         result.contactedHost = host
         if routes.hosts.contains(host) { routes.identify(host, isCore: result.isCore) }
         return result
+    }
+
+    // Standalone speakers never use or update the Desktop/Core route cache.
+    static func speaker(_ change: SpeakerChange?, owner: SpeakerOwner, nearby: [String]) async throws -> (DesktopState, SpeakerOwner) {
+        guard owner.key.count == 16 else { throw LinkError.auth }
+        for host in owner.candidates(nearby: nearby, writing: change != nil) where NetworkLight.privateAddress(host) {
+            try Task.checkCancellation()
+            do {
+                let reply = try await exchange(DesktopRequest(action: "speaker", speaker: change),
+                                               host: host, key: owner.key, alternate: false,
+                                               home: true, probe: change == nil)
+                guard reply.controllerKind == "atlas-speaker", owner.authenticates(reply.speakerID),
+                      reply.speaker?.valid == true else { throw LinkError.response }
+                return (reply, SpeakerOwner(host: host, key: owner.key, speakerID: reply.speakerID))
+            } catch {
+                if change != nil { throw error }
+            }
+        }
+        throw ConnectionError.noChallenge
     }
 
     private enum ConnectionError: Error { case noChallenge }
