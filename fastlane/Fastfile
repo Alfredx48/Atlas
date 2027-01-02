@@ -67,6 +67,8 @@ lane :internal do
     )
   end
 
+  # Cold CI runners can spend longer than Fastlane's default querying Xcode.
+  ENV["FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT"] ||= "60"
   ipa = build_app(
     project: PROJECT, scheme: "LightSwitch", configuration: "Release",
     xcargs: "CURRENT_PROJECT_VERSION=#{number} PRO_FLAGS=INTERNAL_PRO",

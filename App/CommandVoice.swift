@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import UserNotifications
 
 // Capture stays in memory. Keep the audio tap off the main actor.
 private final class CommandBuffer: @unchecked Sendable {
@@ -59,6 +60,10 @@ struct CommandVoice: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var continuous = false
+    @AppStorage("station.notify") private var notify = false
+    @AppStorage("station.openT3") private var openT3 = true
+    @State private var pending: PhoneVoice?
+    @State private var saving = false
     @State private var active = false
     @State private var reply = "Try “Room status” or “Turn on the lights”."
     @State private var processing = false
@@ -74,9 +79,9 @@ struct CommandVoice: View {
                 VStack(spacing: 20) {
                     voicePanel
                     Button(active ? "Stop" : "Start listening") {
-                        if active { stop() } else { active = true }
+                        if active { stop() } else { pending = nil; active = true }
                     }.buttonStyle(.borderedProminent).controlSize(.large)
-                        .foregroundStyle(.black)
+                        .foregroundStyle(.black).disabled(saving)
                     if !reply.isEmpty {
                         let parts = reply.components(separatedBy: " — ")
                         VStack(spacing: 6) {
@@ -87,7 +92,17 @@ struct CommandVoice: View {
                                 .font(.headline)
                         }.multilineTextAlignment(.center)
                     }
-                    Toggle("Listen for “Hey Atlas”", isOn: $continuous).disabled(active)
+                    if let request = pending, let enabled = request.enabled {
+                        HStack {
+                            Button("Cancel") { pending = nil; reply = "No changes made." }
+                            Button(enabled ? "Turn on" : "Turn off") {
+                                pending = nil
+                                saving = true
+                                Task { await apply(request, enabled: enabled) }
+                            }.buttonStyle(.borderedProminent).foregroundStyle(.black)
+                        }
+                    }
+                    Toggle("Listen for “Hey Atlas”", isOn: $continuous).disabled(active || pending != nil || saving)
                     Text(continuous ? "Say “Hey Atlas” and a command together. Speech is sent to your desktop to detect the phrase while this screen is open." : "Speak one command and pause. Recording stops automatically after eight seconds or a pause.")
                     Text("Audio goes through your Pi to your desktop over Tailscale. Atlas doesn’t save recordings.")
                         .font(.footnote).foregroundStyle(.secondary)
@@ -139,6 +154,41 @@ struct CommandVoice: View {
         }
         .padding(18).frame(maxWidth: .infinity)
         .background(Color.amber.opacity(0.08), in: RoundedRectangle(cornerRadius: 22))
+    }
+
+    private func describe(_ setting: PhoneVoice.Setting) -> String {
+        let value: String
+        switch setting {
+        case .ready: value = notify ? "on" : "off"
+        case .launch: value = openT3 ? "on" : "off"
+        case .wake: value = continuous ? "on" : "off"
+        case .city:
+            let data = UserDefaults.standard.data(forKey: "climate.homeCity") ?? Data()
+            value = (try? JSONDecoder().decode(WeatherHome.self, from: data))?.label ?? "unset"
+        case .route: value = RouteChoice.saved.rawValue
+        case .watch:
+            value = UserDefaults.standard.string(forKey: "watchSubscribedClient") == nil ? "unsubscribed" : "subscribed"
+        }
+        return "\(setting.rawValue) · \(value). \(setting.detail)"
+    }
+
+    @MainActor private func apply(_ request: PhoneVoice, enabled: Bool) async {
+        defer { saving = false }
+        switch request.setting {
+        case .ready:
+            if enabled {
+                let center = UNUserNotificationCenter.current()
+                guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else {
+                    reply = "Allow Atlas notifications in iPhone Settings."
+                    return
+                }
+            }
+            notify = enabled
+        case .launch: openT3 = enabled
+        case .wake: continuous = enabled
+        default: return
+        }
+        reply = describe(request.setting)
     }
 
     private func resetMeter() {
@@ -199,7 +249,15 @@ struct CommandVoice: View {
                 let result: String = try await link.fetch(continuous ? "listen" : "voice", audio: audio)
                 try Task.checkCancellation()
                 resetMeter()
-                if !result.isEmpty { reply = result }
+                let parts = result.components(separatedBy: " — ")
+                if parts.count == 2, let request = PhoneVoice.parse(parts[0], continuous: continuous) {
+                    reply = parts[0] + " — " + describe(request.setting)
+                    if let enabled = request.enabled {
+                        reply += enabled ? " Turn it on?" : " Turn it off?"
+                        pending = request
+                        return
+                    }
+                } else if !result.isEmpty { reply = result }
                 if !continuous { return }
             }
         } catch {
