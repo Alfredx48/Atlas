@@ -181,6 +181,10 @@ struct AtlasSpeaker: View {
             Text("Spotify also controls loudness. Desktop USB volume stays separate.")
                 .font(.footnote).foregroundStyle(.secondary)
             Divider()
+            if !standalone, let profile = value.profile {
+                spotifyEQ(profile)
+                Divider()
+            }
             Stepper("Startup volume · \(boot)%", value: $boot, in: 1...100)
                 .onChange(of: boot) { _, new in editingBoot = new != state?.startupVolume }
             Button("Save startup volume") { send(SpeakerChange(startupVolume: boot)) }
@@ -188,6 +192,27 @@ struct AtlasSpeaker: View {
             Divider()
             remoteControls(value)
         }.disabled(sending).speakerPanel()
+    }
+
+    private func spotifyEQ(_ profile: SpotifyEQ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Spotify EQ", systemImage: "slider.horizontal.3").font(.headline)
+            Picker("Spotify EQ", selection: Binding(
+                get: { profile },
+                set: { choice in
+                    if choice != profile { send(SpeakerChange(spotifyEQ: choice)) }
+                }
+            )) {
+                Text("Classic").tag(SpotifyEQ.classic)
+                Text("Dynamic").tag(SpotifyEQ.dynamic)
+            }
+            .pickerStyle(.segmented)
+            .disabled(editingVolume)
+            Text(profile == .dynamic
+                 ? "Above 70% Spotify volume, Dynamic eases bass and treble boosts to keep vocals clear."
+                 : "Classic keeps your original tuning at every Spotify volume.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
     }
 
     @ViewBuilder private func remoteControls(_ value: SpeakerState) -> some View {
@@ -357,6 +382,9 @@ struct AtlasSpeaker: View {
             if change != nil && failure == nil {
                 notice = standalone ? nil : reply.message
             } else if result.connected && result.playing { notice = nil }
+            if let requested = change?.spotifyEQ, failure == nil {
+                notice = result.profile == requested ? nil : "Atlas Core didn’t confirm the EQ change."
+            }
             if let saved = change?.remoteVolume, result.remoteVolume == saved, failure == nil {
                 remoteDraft = nil
             }

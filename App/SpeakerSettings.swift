@@ -1,5 +1,9 @@
 import Foundation
 
+enum SpotifyEQ: String, Codable, CaseIterable {
+    case classic, dynamic
+}
+
 struct SpeakerChange: Encodable, Equatable {
     var volume: Int?
     var startupVolume: Int?
@@ -14,6 +18,7 @@ struct SpeakerChange: Encodable, Equatable {
     var sensitivity: Int?
     var palette: [String]?
     var lightDelayMs: Int?
+    var spotifyEQ: SpotifyEQ?
 }
 
 struct SpeakerState: Decodable {
@@ -23,6 +28,8 @@ struct SpeakerState: Decodable {
     let brightness, sensitivity: Int
     let palette: [String]
     let lightDelayMs: Int?
+    private let spotifyEQ: String?
+    var profile: SpotifyEQ? { spotifyEQ.flatMap(SpotifyEQ.init(rawValue:)) }
     let error: String?
     let remoteVolume: Int?
     let remoteActive: Bool?

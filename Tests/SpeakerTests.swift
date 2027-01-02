@@ -7,7 +7,16 @@ import Foundation
             try JSONDecoder().decode(SpeakerState.self, from: Data(text.utf8))
         }
         let state = try decode(json)
-        precondition(state.valid)
+        precondition(state.valid && state.profile == nil)
+        for profile in SpotifyEQ.allCases {
+            let packet = try JSONEncoder().encode(SpeakerChange(spotifyEQ: profile))
+            let fields = try JSONDecoder().decode([String: String].self, from: packet)
+            precondition(fields == ["spotifyEQ": profile.rawValue])
+            let updated = try decode(json.replacingOccurrences(of: "{", with: "{\"spotifyEQ\":\"\(profile.rawValue)\","))
+            precondition(updated.profile == profile && updated.valid)
+        }
+        let future = try decode(json.replacingOccurrences(of: "{", with: "{\"spotifyEQ\":\"future\","))
+        precondition(future.valid && future.profile == nil)
         for bad in [json.replacingOccurrences(of: "FF0000", with: "!!!"),
                     json.replacingOccurrences(of: "15,", with: "115,"),
                     json.replacingOccurrences(of: #""112233""#, with: #""00000X""#)] {
