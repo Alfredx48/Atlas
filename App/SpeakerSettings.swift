@@ -28,6 +28,7 @@ struct SpeakerState: Decodable {
     let brightness, sensitivity: Int
     let palette: [String]
     let lightDelayMs: Int?
+    let commandHost: String?
     private let spotifyEQ: String?
     var profile: SpotifyEQ? { spotifyEQ.flatMap(SpotifyEQ.init(rawValue:)) }
     let error: String?
