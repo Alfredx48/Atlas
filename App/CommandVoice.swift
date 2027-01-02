@@ -11,6 +11,14 @@ private final class CommandBuffer: @unchecked Sendable {
     private var sum = 0.0
     private var count = 0
 
+    private var envelope = VoiceEnvelope()
+
+    func meter() -> ([Double], Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (envelope.bars, heard && quiet < 4000)
+    }
+
     func append(_ buffer: AVAudioPCMBuffer) {
         guard let channel = buffer.floatChannelData?[0] else { return }
         lock.lock()
@@ -23,6 +31,7 @@ private final class CommandBuffer: @unchecked Sendable {
             if residual >= buffer.format.sampleRate {
                 residual -= buffer.format.sampleRate
                 let x = min(1.0, max(-1.0, sum / Double(count)))
+                envelope.append(x)
                 samples.append(Int16(x * 32767).littleEndian)
                 sum = 0
                 count = 0
@@ -52,23 +61,34 @@ struct CommandVoice: View {
     @State private var continuous = false
     @State private var active = false
     @State private var reply = "Try “Room status” or “Turn on the lights”."
+    @State private var processing = false
+    @State private var speaking = false
+    @State private var levels = VoiceEnvelope().bars
     @State private var listening = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var engine = AVAudioEngine()
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
-                    Image(systemName: listening ? "waveform" : "mic.fill")
-                        .font(.system(size: 48)).foregroundStyle(Color.amber)
-                        .symbolEffect(.pulse, isActive: listening)
-                    Text(reply).font(.headline).multilineTextAlignment(.center)
-                        .accessibilityLabel(reply)
-                    Toggle("Listen for “Hey Atlas”", isOn: $continuous).disabled(active)
-                    Text(continuous ? "Say “Hey Atlas” and a command together. Speech is sent to your desktop to detect the phrase while this screen is open." : "Speak one command and pause. Recording stops automatically after eight seconds or a pause.")
+                    voicePanel
                     Button(active ? "Stop" : "Start listening") {
                         if active { stop() } else { active = true }
                     }.buttonStyle(.borderedProminent).controlSize(.large)
+                        .foregroundStyle(.black)
+                    if !reply.isEmpty {
+                        let parts = reply.components(separatedBy: " — ")
+                        VStack(spacing: 6) {
+                            if parts.count > 1 {
+                                Text(parts[0]).font(.subheadline).foregroundStyle(.secondary)
+                            }
+                            Text(parts.count > 1 ? parts.dropFirst().joined(separator: " — ") : reply)
+                                .font(.headline)
+                        }.multilineTextAlignment(.center)
+                    }
+                    Toggle("Listen for “Hey Atlas”", isOn: $continuous).disabled(active)
+                    Text(continuous ? "Say “Hey Atlas” and a command together. Speech is sent to your desktop to detect the phrase while this screen is open." : "Speak one command and pause. Recording stops automatically after eight seconds or a pause.")
                     Text("Audio goes through your Pi to your desktop over Tailscale. Atlas doesn’t save recordings.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }.padding(24)
@@ -81,7 +101,54 @@ struct CommandVoice: View {
         }
     }
 
+    private var status: String {
+        if processing { return "Processing command…" }
+        if listening {
+            if speaking { return "Hearing you" }
+            return continuous ? "Listening for “Hey Atlas”…" : "Listening…"
+        }
+        return active ? "Starting microphone…" : "Microphone off"
+    }
+
+    private var voicePanel: some View {
+        VStack(spacing: 12) {
+            ZStack {
+                if processing {
+                    ProgressView().controlSize(.large).tint(Color.amber)
+                } else if listening {
+                    if reduceMotion {
+                        ProgressView(value: levels.last ?? 0).tint(Color.amber)
+                    } else {
+                        HStack(spacing: 3) {
+                            ForEach(levels.indices, id: \.self) { index in
+                                Capsule()
+                                    .fill(Color.amber.opacity(0.35 + 0.65 * levels[index]))
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 4 + 72 * CGFloat(levels[index]))
+                            }
+                        }
+                        .animation(.linear(duration: 0.032), value: levels)
+                    }
+                } else {
+                    Image(systemName: "mic.fill").font(.system(size: 42)).foregroundStyle(Color.amber)
+                }
+            }
+            .frame(height: 80)
+            .accessibilityHidden(true)
+            Text(status).font(.subheadline.weight(.semibold)).foregroundStyle(Color.amber)
+        }
+        .padding(18).frame(maxWidth: .infinity)
+        .background(Color.amber.opacity(0.08), in: RoundedRectangle(cornerRadius: 22))
+    }
+
+    private func resetMeter() {
+        speaking = false
+        processing = false
+        levels = VoiceEnvelope().bars
+    }
+
     private func stop() {
+        resetMeter()
         active = false
         listening = false
         engine.stop()
@@ -100,6 +167,7 @@ struct CommandVoice: View {
             engine.stop()
             installed?.removeTap(onBus: 0)
             try? session.setActive(false, options: .notifyOthersOnDeactivation)
+            resetMeter()
             listening = false
             active = false
         }
@@ -117,15 +185,20 @@ struct CommandVoice: View {
             installed = input
             try engine.start()
             listening = true
-            reply = continuous ? "Listening for “Hey Atlas”…" : "Listening…"
+            reply = ""
             while active && !Task.isCancelled {
-                try await Task.sleep(for: .milliseconds(100))
+                try await Task.sleep(for: .milliseconds(32))
                 guard engine.isRunning, phase == .active else { return }
+                let meter = buffer.meter()
+                levels = meter.0
+                speaking = meter.1
                 guard let audio = buffer.take(continuous: continuous) else { continue }
                 if !continuous { engine.stop(); listening = false }
                 if audio.isEmpty { reply = "I didn’t hear a command."; return }
+                processing = true
                 let result: String = try await link.fetch(continuous ? "listen" : "voice", audio: audio)
                 try Task.checkCancellation()
+                resetMeter()
                 if !result.isEmpty { reply = result }
                 if !continuous { return }
             }
