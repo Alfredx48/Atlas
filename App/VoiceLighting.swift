@@ -1,7 +1,33 @@
 import Foundation
 
 struct VoiceLighting {
-    enum Action: Equatable { case run, surprise, undo, review }
+    enum Action: Equatable { case run, surprise, undo, review, adjust(Adjustment) }
+    enum Adjustment: String, CaseIterable {
+        case warmer, cooler, brighter, dimmer
+
+        func level(_ current: Int) -> Int? {
+            switch self {
+            case .brighter: return min(100, current + 10)
+            case .dimmer: return max(1, current - 10)
+            default: return nil
+            }
+        }
+
+        func adjusted(_ current: LightLook) -> LightLook {
+            var look = current
+            look.capturedTone = nil
+            if look.white {
+                look.kelvin = min(6500, max(2000, look.kelvin + (self == .warmer ? -400 : 400)))
+            } else {
+                // Nudge the existing palette toward amber or blue along the shorter hue arc.
+                let target = self == .warmer ? 0.08 : 0.60
+                let delta = (target - look.hue + 1.5).truncatingRemainder(dividingBy: 1) - 0.5
+                look.hue = (look.hue + delta * 0.25 + 1).truncatingRemainder(dividingBy: 1)
+                if look.saturation < 0.12 { look.hue = target; look.saturation = 0.18 }
+            }
+            return look
+        }
+    }
     let mode: String
     let prompt: String
     let action: Action
@@ -30,7 +56,15 @@ struct VoiceLighting {
         if ["surprise me","surprise me with lighting"].contains(text) {
             return Self(mode: "Scene", prompt: "", action: .surprise)
         }
-        if ["undo last assistant change","undo the last assistant change","undo my last lighting change","undo lighting"].contains(text) {
+        for adjustment in Adjustment.allCases {
+            let word = adjustment.rawValue
+            if [word, "make it " + word, "make them " + word, "make it a little " + word,
+                "make it a bit " + word, "make the lights " + word, "make my lights " + word].contains(text),
+               !transcript.contains("?") {
+                return Self(mode: "Command", prompt: prompt, action: .adjust(adjustment))
+            }
+        }
+        if ["undo that","undo that change","undo last assistant change","undo the last assistant change","undo my last lighting change","undo lighting"].contains(text) {
             return Self(mode: "Command", prompt: "", action: .undo)
         }
         let words = Set(text.split { !$0.isLetter }.map(String.init))

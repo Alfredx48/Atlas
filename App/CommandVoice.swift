@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import AVFoundation
 import UserNotifications
 
@@ -13,6 +14,20 @@ private final class CommandBuffer: @unchecked Sendable {
     private var count = 0
 
     private var envelope = VoiceEnvelope()
+    private var blocked = false
+
+    func blockInput(_ value: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        blocked = value
+        samples.removeAll(keepingCapacity: true)
+        envelope = VoiceEnvelope()
+        heard = false
+        quiet = 0
+        residual = 0
+        sum = 0
+        count = 0
+    }
 
     func meter() -> ([Double], Bool) {
         lock.lock()
@@ -24,6 +39,7 @@ private final class CommandBuffer: @unchecked Sendable {
         guard let channel = buffer.floatChannelData?[0] else { return }
         lock.lock()
         defer { lock.unlock() }
+        guard !blocked else { return }
         for i in 0..<Int(buffer.frameLength) {
             if samples.count >= 128000 { break }
             sum += Double(channel[i * buffer.stride])
@@ -58,6 +74,8 @@ private final class CommandBuffer: @unchecked Sendable {
 struct CommandVoice: View {
     let link: CommandLink
     let openLighting: (VoiceLighting) -> Void
+    @State private var narrator = AVSpeechSynthesizer()
+    @State private var previousLights: Set<String>?
     @State private var lightingReview: VoiceLighting?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
@@ -210,6 +228,7 @@ struct CommandVoice: View {
         active = false
         listening = false
         engine.stop()
+        narrator.stopSpeaking(at: .immediate)
     }
 
     @MainActor private func run() async {
@@ -222,6 +241,7 @@ struct CommandVoice: View {
         let session = AVAudioSession.sharedInstance()
         var installed: AVAudioInputNode?
         defer {
+            narrator.stopSpeaking(at: .immediate)
             engine.stop()
             installed?.removeTap(onBus: 0)
             try? session.setActive(false, options: .notifyOthersOnDeactivation)
@@ -230,7 +250,7 @@ struct CommandVoice: View {
             active = false
         }
         do {
-            try session.setCategory(.record, mode: .measurement)
+            try session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker])
             try session.setActive(true)
             let input = engine.inputNode
             let format = input.outputFormat(forBus: 0)
@@ -271,10 +291,31 @@ struct CommandVoice: View {
                         lightingReview = lighting
                         reply = parts[0] + " — " + parts[1]
                     } else {
-                        openLighting(lighting)
-                        return
+                        buffer.blockInput(true)
+                        processing = true
+                        reply = parts[0] + " — Updating your lights…"
+                        let outcome = await VoiceLightingRunner.run(lighting, previous: previousLights)
+                        try Task.checkCancellation()
+                        guard active, phase == .active else { return }
+                        previousLights = outcome.targets
+                        reply = parts[0] + " — " + outcome.message
+                        if outcome.targets != nil && !UIAccessibility.isVoiceOverRunning {
+                            let utterance = AVSpeechUtterance(string: outcome.message)
+                            utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
+                            narrator.speak(utterance)
+                            try await Task.sleep(for: .milliseconds(180))
+                            while narrator.isSpeaking {
+                                try await Task.sleep(for: .milliseconds(60))
+                            }
+                            try await Task.sleep(for: .milliseconds(250))
+                        }
+                        buffer.blockInput(false)
+                        resetMeter()
                     }
-                } else if !result.isEmpty { reply = result }
+                } else if !result.isEmpty {
+                    previousLights = nil
+                    reply = result
+                }
                 if !continuous { return }
             }
         } catch {

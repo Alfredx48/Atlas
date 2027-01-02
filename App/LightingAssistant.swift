@@ -90,14 +90,7 @@ struct LightingAssistant: View {
                     }
                     await load()
                     guard !Task.isCancelled, !lights.isEmpty, lights.count <= 16 else { return }
-                    switch voice.action {
-                    case .run: await execute(surprise: false)
-                    case .surprise: await execute(surprise: true)
-                    case .undo:
-                        if let point = restorePoint { await undo(point) }
-                        else { message = "No assistant change to undo on this controller." }
-                    case .review: break
-                    }
+                    // Voice only opens this form for an explicit manual review.
                 } else if !host.isEmpty && lights.isEmpty { await load() }
             }
             .onDisappear { job?.cancel() }
