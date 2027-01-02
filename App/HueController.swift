@@ -1131,7 +1131,7 @@ extension HueController {
                             count: id == nil ? bulbs.count : 1, applied: ("pc-" + name, name))
     }
 
-    @MainActor func performPC(_ request: DesktopRequest, count: Int, applied: (String,String)? = nil) async -> Bool {
+    @MainActor func performPC(_ request: DesktopRequest, count: Int, applied: (String,String)? = nil, allowFallback: Bool = true) async -> Bool {
         // Named scenes belong to the controller that advertised them.
         let destination = request.action == "scene" ? desktop?.contactedHost : desktopHost
         guard !busy, let host = destination, let key = DesktopClient.savedKey(for: host) else { return false }
@@ -1142,7 +1142,7 @@ extension HueController {
         message = "Contacting controller…"
         defer { running = false; stopping = false }
         do {
-            let result = try await DesktopClient.send(request, host: host, key: key)
+            let result = try await DesktopClient.send(request, host: host, key: key, allowFallback: allowFallback)
             try applySnapshot(result)
             publishActions()
             confirmedCount = Int(result.message.split(separator: " ").first ?? "") ?? 0

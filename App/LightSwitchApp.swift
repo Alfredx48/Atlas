@@ -70,6 +70,7 @@ struct Home: View {
     @State private var syncOpen = false
     @State private var stationOpen = false
     @State private var galleryOpen = false
+    @State private var spokenLighting: VoiceLighting?
     @State private var lightingOpen = false
 
     @State private var devicesAtRoot = false
@@ -115,7 +116,7 @@ struct Home: View {
         .sheet(isPresented: $showTV, onDismiss: finishSheet) { AtlasTVRemote { connectAfterSheet = true; showTV = false } }
         .sheet(isPresented: $stationOpen, onDismiss: finishSheet) { Station { connectAfterSheet = true; stationOpen = false } }
         .sheet(isPresented: $galleryOpen) { NavigationStack { SceneGallery(hue: hue, scenes: $scenes).toolbar { ToolbarItem(placement:.cancellationAction) { Button("Done") { galleryOpen = false } } } } }
-        .sheet(isPresented: $lightingOpen, onDismiss: finishSheet) { LightingAssistant(hue: hue, scenes: $scenes, connect: { connectAfterSheet = true; lightingOpen = false }).id(host) }
+        .sheet(isPresented: $lightingOpen, onDismiss: { spokenLighting = nil; finishSheet() }) { LightingAssistant(hue: hue, scenes: $scenes, connect: { connectAfterSheet = true; lightingOpen = false }, voice: spokenLighting).id(host) }
         .sheet(isPresented: $syncOpen) { LightShows(host: host, lamps: nil, palette: nil).id(host) }
         .onAppear { if let saved = try? LightScene.read() { scenes = saved } }
     }
@@ -131,7 +132,10 @@ struct Home: View {
                     OrbitBanner(caption: Date.now.formatted(.dateTime.weekday(.wide).month().day()),
                                 title: "Atlas", detail: connection)
                     CommandHome(speaker: { showSpeaker = true }, lights: { tab = 1 },
-                                desktop: { stationOpen = true }, presenting: $commandOpen, ready: $commandReady)
+                                desktop: { stationOpen = true }, presenting: $commandOpen, ready: $commandReady) { request in
+                        spokenLighting = request
+                        lightingOpen = true
+                    }
                     Text("Quick access").font(.title2.bold()).padding(.vertical, 6).accessibilityAddTraits(.isHeader)
                     if !commandReady {
                         Portal(icon: "lightbulb.2.fill", title: "Lights", detail: hue.bulbs.isEmpty ? "Set up a light" : "\(hue.bulbs.filter { $0.isOn }.count) of \(hue.bulbs.count) on · Last known") { tab = 1 }

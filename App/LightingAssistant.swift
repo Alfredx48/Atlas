@@ -7,6 +7,8 @@ struct LightingAssistant: View {
     @ObservedObject var hue: HueController
     @Binding var scenes: [LightScene]
     let connect: () -> Void
+    let voice: VoiceLighting?
+    @State private var handledVoice = false
     @AppStorage("desktopAddress") private var host = ""
     @State private var mode = "Command"
     @State private var prompt = ""
@@ -45,7 +47,9 @@ struct LightingAssistant: View {
             Form {
                 Section {
                     Label("Qwen 3.5 4B on Windows", systemImage: "desktopcomputer")
-                    if DesktopClient.desktopHost == nil {
+                    if voice != nil && host != DesktopClient.coreHost {
+                        Button("Choose Atlas Core", action: connect)
+                    } else if DesktopClient.desktopHost == nil {
                         Text("Pair Atlas Desktop under Connection for AI requests. Surprise Me works with Atlas Core alone.")
                         Button("Connection settings",action:connect).disabled(working)
                     } else if lights.isEmpty && !working {
@@ -75,7 +79,27 @@ struct LightingAssistant: View {
                 ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { typing = false } }
             }
             .interactiveDismissDisabled(working)
-            .task { if !host.isEmpty && lights.isEmpty { await load() } }
+            .task {
+                if let voice, !handledVoice {
+                    handledVoice = true
+                    mode = voice.mode
+                    prompt = voice.prompt
+                    guard host == DesktopClient.coreHost else {
+                        message = "Select Atlas Core in Devices → Connection to use voice lighting."
+                        return
+                    }
+                    await load()
+                    guard !Task.isCancelled, !lights.isEmpty, lights.count <= 16 else { return }
+                    switch voice.action {
+                    case .run: await execute(surprise: false)
+                    case .surprise: await execute(surprise: true)
+                    case .undo:
+                        if let point = restorePoint { await undo(point) }
+                        else { message = "No assistant change to undo on this controller." }
+                    case .review: break
+                    }
+                } else if !host.isEmpty && lights.isEmpty { await load() }
+            }
             .onDisappear { job?.cancel() }
             .sheet(isPresented: $shows) { LightShows(host: host, lamps: selected, palette: palette) }
             .sheet(isPresented: $showPro) { ProSheet() }
@@ -154,7 +178,7 @@ struct LightingAssistant: View {
     private func send(_ request: DesktopRequest) async throws -> DesktopState {
         let destination = request.action == "preview" ? DesktopClient.desktopHost : host
         guard let destination, let key = DesktopClient.savedKey(for: destination) else { throw LinkError.auth }
-        let reply = try await DesktopClient.send(request, host: destination, key: key, allowFallback: request.action != "preview")
+        let reply = try await DesktopClient.send(request, host: destination, key: key, allowFallback: voice == nil && request.action != "preview")
         try Task.checkCancellation()
         return reply
     }
@@ -175,7 +199,7 @@ struct LightingAssistant: View {
             message = "Lights busy. Try again."
             return false
         }
-        let ok = await pc.performPC(DesktopRequest(action: "apply", changes: changes), count: changes.count)
+        let ok = await pc.performPC(DesktopRequest(action: "apply", changes: changes), count: changes.count, allowFallback: voice == nil)
         if !ok { message = pc.message.isEmpty ? "Refresh to check your lights." : pc.message }
         return ok
     }
@@ -192,7 +216,7 @@ struct LightingAssistant: View {
     }
 
     private func execute(surprise: Bool) async {
-        guard !working else { return }
+        guard !working, !Task.isCancelled else { return }
         reset()
         working = true
         defer { working = false }

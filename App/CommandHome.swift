@@ -5,6 +5,8 @@ struct CommandHome: View {
     let speaker, lights, desktop: () -> Void
     @Binding var presenting: Bool
     @Binding var ready: Bool
+    let openLighting: (VoiceLighting) -> Void
+    @State private var pendingLighting: VoiceLighting?
     @Environment(\.scenePhase) private var phase
     @AppStorage("atlas.command.host") private var customHost = ""
     @State private var draft = ""
@@ -44,10 +46,17 @@ struct CommandHome: View {
         }
         .sheet(item: $page, onDismiss: {
             pin = ""; presenting = false
+            if let request = pendingLighting {
+                pendingLighting = nil
+                openLighting(request)
+            }
             Task { await refresh() }
         }) { current in
             if current == .voice, let link {
-                CommandVoice(link: link)
+                CommandVoice(link: link) { request in
+                    pendingLighting = request
+                    page = nil
+                }
             } else {
                 NavigationStack {
                     List {

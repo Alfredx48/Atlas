@@ -57,6 +57,8 @@ private final class CommandBuffer: @unchecked Sendable {
 
 struct CommandVoice: View {
     let link: CommandLink
+    let openLighting: (VoiceLighting) -> Void
+    @State private var lightingReview: VoiceLighting?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var continuous = false
@@ -65,7 +67,7 @@ struct CommandVoice: View {
     @State private var pending: PhoneVoice?
     @State private var saving = false
     @State private var active = false
-    @State private var reply = "Try “Room status” or “Turn on the lights”."
+    @State private var reply = "Try “Give me a bright evening vibe”, “Create a sunset scene” or “Surprise me”."
     @State private var processing = false
     @State private var speaking = false
     @State private var levels = VoiceEnvelope().bars
@@ -79,7 +81,7 @@ struct CommandVoice: View {
                 VStack(spacing: 20) {
                     voicePanel
                     Button(active ? "Stop" : "Start listening") {
-                        if active { stop() } else { pending = nil; active = true }
+                        if active { stop() } else { pending = nil; lightingReview = nil; active = true }
                     }.buttonStyle(.borderedProminent).controlSize(.large)
                         .foregroundStyle(.black).disabled(saving)
                     if !reply.isEmpty {
@@ -91,6 +93,12 @@ struct CommandVoice: View {
                             Text(parts.count > 1 ? parts.dropFirst().joined(separator: " — ") : reply)
                                 .font(.headline)
                         }.multilineTextAlignment(.center)
+                    }
+                    if let lightingReview {
+                        Button("Review in Lighting AI", systemImage: "sparkles") {
+                            stop()
+                            openLighting(lightingReview)
+                        }
                     }
                     if let request = pending, let enabled = request.enabled {
                         HStack {
@@ -249,12 +257,21 @@ struct CommandVoice: View {
                 let result: String = try await link.fetch(continuous ? "listen" : "voice", audio: audio)
                 try Task.checkCancellation()
                 resetMeter()
+                if !result.isEmpty { lightingReview = nil }
                 let parts = result.components(separatedBy: " — ")
                 if parts.count == 2, let request = PhoneVoice.parse(parts[0], continuous: continuous) {
                     reply = parts[0] + " — " + describe(request.setting)
                     if let enabled = request.enabled {
                         reply += enabled ? " Turn it on?" : " Turn it off?"
                         pending = request
+                        return
+                    }
+                } else if let lighting = VoiceLighting.unhandled(parts, continuous: continuous) {
+                    if lighting.action == .review {
+                        lightingReview = lighting
+                        reply = parts[0] + " — " + parts[1]
+                    } else {
+                        openLighting(lighting)
                         return
                     }
                 } else if !result.isEmpty { reply = result }
